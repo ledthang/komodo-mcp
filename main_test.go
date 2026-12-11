@@ -462,3 +462,45 @@ func TestStackConfigIsTypedAndSingleTarget(t *testing.T) {
 		t.Fatalf("expected exactly three Core operations, got %d", calls.Load())
 	}
 }
+
+func TestReadOnlyBenchmarkFixture(t *testing.T) {
+	var requests atomic.Int64
+	const stacks, running = 48, 44
+	upstream := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
+		requests.Add(1)
+		rows := []object{}
+		switch q.Type {
+		case "GetVersion":
+			_ = json.NewEncoder(w).Encode(object{"version": "2.3.4"})
+			return
+		case "ListStackServices":
+			for i := range running {
+				id := fmt.Sprintf("id-%02d", i)
+				if q.Params["stack"] == id {
+					rows = append(rows, object{"stack_id": id, "service": "web"})
+					break
+				}
+			}
+			_ = json.NewEncoder(w).Encode(rows)
+			return
+		case "ListStacks":
+			for i := range stacks {
+				rows = append(rows, object{"id": fmt.Sprintf("id-%02d", i)})
+			}
+		case "ListAllStackServices":
+			for i := range running {
+				rows = append(rows, object{"stack_id": fmt.Sprintf("id-%02d", i), "service": "web"})
+			}
+		case "ListServers", "ListDeployments":
+			rows = append(rows, object{"id": q.Type})
+		default:
+			t.Error("unexpected Core operation")
+		}
+		limit, page := int(q.Params["limit"].(float64)), int(q.Params["page"].(float64))
+		_ = json.NewEncoder(w).Encode(rows[min(page*limit, len(rows)):min((page+1)*limit, len(rows))])
+	})
+	runReadOnlyCoreAudit(t, core{address: upstream.URL, key: "fixture", secret: "fixture-secret"}, "all")
+	if n := requests.Load(); n != 5+stacks {
+		t.Fatalf("unexpected benchmark count: %d", n)
+	}
+}

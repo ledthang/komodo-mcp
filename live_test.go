@@ -25,10 +25,15 @@ func TestLiveReadOnlyCore(t *testing.T) {
 		t.Fatal("provide an HTTPS Core URL and a scoped read key and secret via environment")
 	}
 
+	runReadOnlyCoreAudit(t, core{address: address, key: key, secret: secret}, os.Getenv("KOMODO_TEST_PARITY"))
+}
+
+func runReadOnlyCoreAudit(t *testing.T, c core, parity string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	meter := &rpcMeter{}
-	c := core{address: address, key: key, secret: secret, meter: meter}
+	c.meter = meter
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ss, err := server(c).Connect(ctx, serverSide, nil)
 	if err != nil {
@@ -73,9 +78,10 @@ func TestLiveReadOnlyCore(t *testing.T) {
 		for _, row := range out["results"].([]any) {
 			r := row.(map[string]any)
 			data := r["data"].(map[string]any)
-			counts[r["target"].(string)] += int(data["count"].(float64))
+			items := data["items"].([]any)
+			counts[r["target"].(string)] += len(items)
 			if r["target"] == "ListStacks" {
-				for _, item := range data["items"].([]any) {
+				for _, item := range items {
 					row := item.(map[string]any)
 					id := wireID(row)
 					if id == "" || stackIDs[id] {
@@ -121,7 +127,6 @@ func TestLiveReadOnlyCore(t *testing.T) {
 		}
 	}
 	t.Logf("Core=%s servers=%d stacks=%d deployments=%d runtime_stacks=%d runtime_services=%d mcp_calls=%d core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", version, counts["ListServers"], len(stackIDs), counts["ListDeployments"], len(runtimeStacks), len(seen), nCalls, meter.calls.Load(), nBytes, meter.responseBytes.Load(), time.Since(start).Round(time.Millisecond))
-	parity := os.Getenv("KOMODO_TEST_PARITY")
 	if parity == "" {
 		return
 	}
