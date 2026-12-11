@@ -2,6 +2,11 @@
 
 Go MCP server for Komodo, optimized for bounded fleet audits. Work in progress; not production validated.
 
+## Project planning
+
+- [Tool catalog and permission contracts](TOOLS.md)
+- [Roadmap and acceptance gates](ROADMAP.md)
+
 ## Authentication
 
 Stdio: KOMODO_ADDRESS, KOMODO_API_KEY, KOMODO_API_SECRET.
