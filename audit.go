@@ -9,6 +9,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+type imagePage struct {
+	inventoryInput
+	Kind string `json:"kind,omitempty"`
+}
+
 type targetInput struct {
 	Kind   string `json:"kind"`
 	Target string `json:"target"`
@@ -146,10 +151,26 @@ func addAuditTools(s *mcp.Server, c core) {
 			})
 		}), nil
 	})
-	readTool(s, "image_inventory", "Read configured and runtime image references for a page of stack services; app version is unknown without Inspect.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, object, error) {
-		limit, err := validatePage(in)
+	readTool(s, "image_inventory", "Read image evidence for stack services (default) or standalone deployments; no extra privileges requested.", func(ctx context.Context, _ *mcp.CallToolRequest, in imagePage) (*mcp.CallToolResult, object, error) {
+		limit, err := validatePage(in.inventoryInput)
 		if err != nil {
 			return nil, nil, err
+		}
+		if in.Kind == "deployment" {
+			o, err := paged(ctx, c, "ListDeployments", in.Page, limit, nil, func(x object) object {
+				out := pick(x, "id", "name")
+				info, _ := x["info"].(map[string]any)
+				out["core_image_reference"] = info["image"]
+				out["runtime_image_id"] = nil
+				out["registry_digest"] = nil
+				out["app_version"] = nil
+				out["evidence"] = "core_deployment_summary"
+				return out
+			})
+			return nil, o, err
+		}
+		if in.Kind != "" && in.Kind != "stack" {
+			return nil, nil, errors.New("kind must be stack or deployment")
 		}
 		o, err := paged(ctx, c, "ListAllStackServices", in.Page, limit, nil, func(x object) object {
 			out := pick(x, "stack_id", "stack_name", "service")

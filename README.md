@@ -21,12 +21,12 @@ Set `KOMODO_ADDRESS` to the Core base URL, preferably HTTPS with a trusted CA. D
 | Streamable HTTP | Set `KOMODO_LISTEN=127.0.0.1:8080`; send `X-Api-Key` and `X-Api-Secret` on every `/mcp` request. No shared fallback. |
 | Write opt-in | Set `KOMODO_ENABLE_WRITES=true` to expose the single-target write tools. Core still checks each operation. |
 
-HTTP is stateless and `GET /healthz` checks process liveness only. At the TLS reverse proxy, restrict access, strip any untrusted injected credentials, and never log credential headers. Use a read-only identity for normal audit. The container runs as UID 65532; if running inside Docker, set `KOMODO_LISTEN=0.0.0.0:8080` and bind the host port to loopback or a restricted network.
+HTTP is stateless, rejects browser Origin headers (use a server-side MCP client), and `GET /healthz` checks process liveness only. At the TLS reverse proxy, restrict access, strip any untrusted injected credentials, and never log credential headers. Use a read-only identity for normal audit. The container runs as UID 65532; if running inside Docker, set `KOMODO_LISTEN=0.0.0.0:8080` and bind the host port to loopback or a restricted network.
 
 ## Daily audit
 
 1. Call `inventory` with `limit: 50`; follow `possibly_more`. It returns independent server, stack and deployment results from Core, including cached stack service update hints.
-2. Use `container_inventory` for paged native runtime rows. Join to inventory on stack ID and service name; down or unassigned stacks may have no runtime rows. Use `stack_services` for targeted parity or troubleshooting.
+2. For standalone image summaries use `image_inventory` with `kind: deployment`; request Inspect separately for runtime ID or OCI labels. Use `container_inventory` for paged native runtime rows. Join to inventory on stack ID and service name; down or unassigned stacks may have no runtime rows. Use `stack_services` for targeted parity or troubleshooting.
 3. Use `workload_logs` only for exact targets that need diagnosis. Use `container_inspect` for optional OCI metadata. A denied enrichment is not an inventory failure.
 
 The same page size must be used on subsequent pages. An empty page describes the caller's visible results only. Core offset pagination is not a snapshot; reconcile duplicate/missing rows if workloads change during a scan. An update flag is a Core cache hint: false does **not** certify that a registry lookup succeeded or that a running digest matches the registry. No image pulls occur on read tools. An OCI version label is not an application version probe. Logs are untrusted; redaction is best effort, not a guarantee.

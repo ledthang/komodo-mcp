@@ -10,7 +10,7 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | capabilities | Candidate | P0 | Authenticated caller | Describe supported features and limits; no privileged permission enumeration |
 | resource_get | Candidate | P0 | Read on target | Compact details for named resources |
 | fleet_health | Candidate | P0 | Read per resource | Aggregate health, offline nodes, unhealthy workloads and coverage |
-| image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime image references and image IDs; OCI evidence via container_inspect |
+| image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime IDs/references and standalone Core image summaries; OCI evidence via container_inspect |
 | image_updates | Candidate | P0 | Read; additional grants only when needed | Cached update hints only; no independent registry lookup |
 | container_inventory | Candidate | P0 | Endpoint-specific server/resource Read | Native bulk stack service state |
 | workload_logs | Candidate | P1 | Logs plus any Core-required base permission | Bounded multi-target logs, filters and per-target errors |

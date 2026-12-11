@@ -341,3 +341,39 @@ func TestLogAndTypedPatch(t *testing.T) {
 		t.Fatal("unknown patch field reached Core")
 	}
 }
+
+func TestBrowserOriginRejectedAndResponsesNotStored(t *testing.T) {
+	remote := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) { t.Error("origin attempt reached Core") })
+	h := httpHandler(remote.URL, false)
+	req := httptest.NewRequest("POST", "http://localhost/mcp", strings.NewReader("{}"))
+	req.Header.Set("Origin", "https://example.invalid")
+	req.Header.Set("X-Api-Key", "test")
+	req.Header.Set("X-Api-Secret", "secret-test")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatalf("unexpected response %d %v", w.Code, w.Header())
+	}
+	w = httptest.NewRecorder()
+	wrapped := noStoreWriter{w}
+	wrapped.Header().Set("Cache-Control", "no-cache")
+	wrapped.Flush()
+	if !strings.Contains(w.Result().Header.Get("Cache-Control"), "no-store") {
+		t.Fatal("stream response can be stored")
+	}
+}
+
+func TestStandaloneImageEvidenceDoesNotPretendToInspect(t *testing.T) {
+	remote := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
+		if q.Type != "ListDeployments" {
+			t.Errorf("unexpected extra Core permission: %s", q.Type)
+		}
+		_ = json.NewEncoder(w).Encode([]object{{"id": "one", "name": "deployment", "info": object{"image": "app:latest"}}})
+	})
+	c := connect(t, gateway(t, remote.URL, false).URL, "read")
+	x := invoke(t, c, "image_inventory", object{"kind": "deployment", "limit": 3}, false)
+	o := x["items"].([]any)[0].(map[string]any)
+	if o["core_image_reference"] != "app:latest" || o["runtime_image_id"] != nil || o["app_version"] != nil || o["registry_digest"] != nil {
+		t.Fatalf("unexpected evidence: %v", o)
+	}
+}

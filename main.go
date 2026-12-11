@@ -214,6 +214,23 @@ func server(c core) *mcp.Server {
 	return s
 }
 func boolPtr(v bool) *bool { return &v }
+
+// The SDK sets no-cache for streaming; these per-caller responses must not
+// be stored either, including by a shared cache in front of the adapter.
+type noStoreWriter struct{ http.ResponseWriter }
+
+func (w noStoreWriter) WriteHeader(status int) {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.ResponseWriter.WriteHeader(status)
+}
+func (w noStoreWriter) Write(data []byte) (int, error) {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	return w.ResponseWriter.Write(data)
+}
+func (w noStoreWriter) Flush() {
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
 func httpHandler(address string, writes bool) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		return server(core{address, r.Header.Get("X-Api-Key"), r.Header.Get("X-Api-Secret"), writes})
@@ -221,7 +238,11 @@ func httpHandler(address string, writes bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		w = noStoreWriter{w}
+		if len(r.Header.Values("Origin")) != 0 {
+			http.Error(w, "browser origins not supported", http.StatusForbidden)
+			return
+		}
 		k, s := r.Header.Values("X-Api-Key"), r.Header.Values("X-Api-Secret")
 		if len(k) != 1 || len(s) != 1 || !validCredential(k[0]) || !validCredential(s[0]) {
 			http.Error(w, "credentials required", 401)
@@ -243,7 +264,7 @@ func main() {
 	}
 	writes := os.Getenv("KOMODO_ENABLE_WRITES") == "true"
 	if listen := os.Getenv("KOMODO_LISTEN"); listen != "" {
-		srv := &http.Server{Addr: listen, Handler: httpHandler(address, writes), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 30 * time.Second}
+		srv := &http.Server{Addr: listen, Handler: httpHandler(address, writes), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024}
 		log.Fatal(srv.ListenAndServe())
 	}
 	c := core{address, os.Getenv("KOMODO_API_KEY"), os.Getenv("KOMODO_API_SECRET"), writes}
