@@ -1,0 +1,235 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type exactTarget struct {
+	Target string `json:"target"`
+}
+type lifecycleInput struct {
+	Target string `json:"target"`
+	Action string `json:"action"`
+}
+type catalogInput struct {
+	inventoryInput
+	Kind string `json:"kind"`
+}
+type deployConfig struct {
+	SendAlerts     *bool `json:"send_alerts,omitempty"`
+	PollForUpdates *bool `json:"poll_for_updates,omitempty"`
+}
+type deployConfigInput struct {
+	ID     string       `json:"id"`
+	Config deployConfig `json:"config"`
+}
+type createInput struct {
+	Name   string       `json:"name"`
+	Config deployConfig `json:"config"`
+}
+type jobInput struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+}
+
+func wireID(o object) string {
+	for _, k := range []string{"id", "_id"} {
+		if s, ok := o[k].(string); ok && s != "" {
+			return s
+		}
+		if x, ok := o[k].(map[string]any); ok {
+			if s, ok := x["$oid"].(string); ok {
+				return s
+			}
+		}
+	}
+	return ""
+}
+func updateProjection(o object) object {
+	p := pick(o, "operation", "status", "start_ts", "end_ts")
+	p["id"] = wireID(o)
+	p["success"] = nil
+	if state, ok := o["status"].(string); ok && strings.EqualFold(state, "complete") {
+		p["success"] = o["success"]
+	}
+	return p
+}
+func executeSingle(ctx context.Context, c core, op string, params object) (object, error) {
+	var o object
+	if err := c.call(ctx, "/execute/"+op, params, &o); err != nil {
+		return nil, fmt.Errorf("submission not confirmed: %w; check Core before retrying", err)
+	}
+	if wireID(o) == "" {
+		return nil, errors.New("submission not confirmed: Core omitted update ID; check Core before retrying")
+	}
+	return object{"status": "submitted", "update": updateProjection(o)}, nil
+}
+func mutateTool[I any](s *mcp.Server, name, desc string, h func(context.Context, *mcp.CallToolRequest, I) (*mcp.CallToolResult, object, error)) {
+	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, h)
+}
+func inspectView(o object) object {
+	p := pick(o, "Id", "Name", "Image", "Created", "RestartCount", "Platform")
+	if state, ok := o["State"].(map[string]any); ok {
+		p["state"] = pick(state, "Status", "Running", "Restarting", "OOMKilled", "ExitCode", "StartedAt", "FinishedAt")
+	}
+	p["oci_version"] = nil
+	p["oci_revision"] = nil
+	if cfg, ok := o["Config"].(map[string]any); ok {
+		if x, ok := cfg["Image"].(string); ok {
+			p["image_reference"] = x
+		}
+		if labels, ok := cfg["Labels"].(map[string]any); ok {
+			for k, v := range map[string]string{"org.opencontainers.image.version": "oci_version", "org.opencontainers.image.revision": "oci_revision"} {
+				if str, ok := labels[k].(string); ok && len(str) <= 256 && !strings.ContainsAny(str, "\r\n") {
+					p[v] = str
+				}
+			}
+		}
+	}
+	return p
+}
+func addExtraTools(s *mcp.Server, c core) {
+	readTool(s, "container_inspect", "Inspect one deployment container or one exact stack service. Returns an allowlist, never raw env, labels, commands or mounts.", func(ctx context.Context, _ *mcp.CallToolRequest, in logTarget) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid target")
+		}
+		var op string
+		var params object
+		switch {
+		case in.Kind == "stack" && validTarget(in.Service):
+			op = "InspectStackContainer"
+			params = object{"stack": in.Target, "service": in.Service}
+		case in.Kind == "deployment" && in.Service == "":
+			op = "InspectDeploymentContainer"
+			params = object{"deployment": in.Target}
+		default:
+			return nil, nil, errors.New("provide a deployment or stack with service")
+		}
+		var o object
+		if err := c.call(ctx, "/read/"+op, params, &o); err != nil {
+			return nil, nil, err
+		}
+		if id, _ := o["Id"].(string); id == "" {
+			return nil, nil, errors.New("Core did not return a container ID")
+		}
+		return nil, inspectView(o), nil
+	})
+	readTool(s, "server_metrics", "Read cached system metrics for one server; includes Core sample timestamp when available.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid server")
+		}
+		var o object
+		if err := c.call(ctx, "/read/GetSystemStats", object{"server": in.Target}, &o); err != nil {
+			return nil, nil, err
+		}
+		if o == nil {
+			return nil, nil, errors.New("no Core stats")
+		}
+		p := pick(o, "cpu_perc", "mem_used_gb", "mem_total_gb", "swap_total_gb", "swap_used_gb", "refresh_ts", "refresh_list_ts", "polling_rate")
+		if rows, ok := o["disks"].([]any); ok {
+			disks := make([]object, 0, min(32, len(rows)))
+			for _, r := range rows[:min(32, len(rows))] {
+				if d, ok := r.(map[string]any); ok {
+					disks = append(disks, pick(d, "mount", "file_system", "used_gb", "total_gb"))
+				}
+			}
+			p["disks"] = disks
+			p["disks_truncated"] = len(rows) > 32
+		}
+		return nil, p, nil
+	})
+	readTool(s, "update_status", "Read one Core update by ID without logs or configuration.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid update id")
+		}
+		var o object
+		if err := c.call(ctx, "/read/GetUpdate", object{"id": in.Target}, &o); err != nil {
+			return nil, nil, err
+		}
+		if o["status"] == nil {
+			return nil, nil, errors.New("invalid update status")
+		}
+		return nil, updateProjection(o), nil
+	})
+	readTool(s, "resource_catalog", "List caller-visible builds, repos, procedures, actions, or schedules. Never returns source or config.", func(ctx context.Context, _ *mcp.CallToolRequest, in catalogInput) (*mcp.CallToolResult, object, error) {
+		op := map[string]string{"build": "ListBuilds", "repo": "ListRepos", "procedure": "ListProcedures", "action": "ListActions", "schedule": "ListSchedules"}[in.Kind]
+		if op == "" {
+			return nil, nil, errors.New("invalid kind")
+		}
+		limit, err := validatePage(in.inventoryInput)
+		if err != nil {
+			return nil, nil, err
+		}
+		o, err := paged(ctx, c, op, in.Page, limit, nil, func(o object) object { return pick(o, "id", "_id", "name", "type", "template") })
+		return nil, o, err
+	})
+	readTool(s, "resource_config_get", "Read the allowlisted alert and image-polling settings of one deployment. Does not expose full config.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid deployment")
+		}
+		var o object
+		if err := c.call(ctx, "/read/GetDeployment", object{"deployment": in.Target}, &o); err != nil {
+			return nil, nil, err
+		}
+		cfg, ok := o["config"].(map[string]any)
+		if !ok {
+			return nil, nil, errors.New("Core omitted deployment config")
+		}
+		return nil, object{"id": wireID(o), "name": o["name"], "config": pick(cfg, "send_alerts", "poll_for_updates")}, nil
+	})
+	if !c.writes {
+		return
+	}
+	mutateTool(s, "deployment_action", "Submit one deployment start, stop, restart, or deploy. Check update_status for completion.", func(ctx context.Context, _ *mcp.CallToolRequest, in lifecycleInput) (*mcp.CallToolResult, object, error) {
+		op := map[string]string{"start": "StartDeployment", "stop": "StopDeployment", "restart": "RestartDeployment", "deploy": "Deploy"}[in.Action]
+		if op == "" || !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid action or deployment")
+		}
+		o, err := executeSingle(ctx, c, op, object{"deployment": in.Target})
+		return nil, o, err
+	})
+	mutateTool(s, "stack_pull", "Explicitly pull images for one stack. Never used by inventory or image updates.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid stack")
+		}
+		o, err := executeSingle(ctx, c, "PullStack", object{"stack": in.Target})
+		return nil, o, err
+	})
+	mutateTool(s, "job_action", "Run one existing Core build or pull one existing repo. Core authorizes; this does not accept scripts or arbitrary parameters.", func(ctx context.Context, _ *mcp.CallToolRequest, in jobInput) (*mcp.CallToolResult, object, error) {
+		op := map[string]string{"build": "RunBuild", "repo": "PullRepo"}[in.Kind]
+		if op == "" || !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid kind or target")
+		}
+		o, err := executeSingle(ctx, c, op, object{in.Kind: in.Target})
+		return nil, o, err
+	})
+	mutateTool(s, "resource_config_update", "Patch one deployment by ID: only send_alerts and poll_for_updates. No redeploy.", func(ctx context.Context, _ *mcp.CallToolRequest, in deployConfigInput) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.ID) || (in.Config.SendAlerts == nil && in.Config.PollForUpdates == nil) {
+			return nil, nil, errors.New("provide an ID and at least one setting")
+		}
+		o, err := c.writeDeployment(ctx, "UpdateDeployment", object{"id": in.ID, "config": in.Config})
+		return nil, o, err
+	})
+	mutateTool(s, "resource_create", "Create one deployment record with allowlisted settings, without assigning a host, image, or deploying.", func(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, object, error) {
+		if !validTarget(in.Name) {
+			return nil, nil, errors.New("invalid deployment name")
+		}
+		o, err := c.writeDeployment(ctx, "CreateDeployment", object{"name": in.Name, "config": in.Config})
+		return nil, o, err
+	})
+}
+func (c core) writeDeployment(ctx context.Context, op string, params object) (object, error) {
+	var o object
+	if err := c.call(ctx, "/write/"+op, params, &o); err != nil {
+		return nil, fmt.Errorf("write not confirmed: %w; check Core before retrying", err)
+	}
+	if wireID(o) == "" {
+		return nil, errors.New("write not confirmed: Core omitted resource ID")
+	}
+	return object{"status": "accepted", "id": wireID(o), "name": o["name"]}, nil
+}
