@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -375,5 +377,88 @@ func TestStandaloneImageEvidenceDoesNotPretendToInspect(t *testing.T) {
 	o := x["items"].([]any)[0].(map[string]any)
 	if o["core_image_reference"] != "app:latest" || o["runtime_image_id"] != nil || o["app_version"] != nil || o["registry_digest"] != nil {
 		t.Fatalf("unexpected evidence: %v", o)
+	}
+}
+
+func TestCanaryHTTPChecklistScript(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 unavailable")
+	}
+	upstream := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
+		key, secret := r.Header.Get("X-Api-Key"), r.Header.Get("X-Api-Secret")
+		if secret != "secret-"+key {
+			w.WriteHeader(401)
+			return
+		}
+		switch q.Type {
+		case "GetVersion":
+			fmt.Fprint(w, "{\"version\":\"2.3.4\"}")
+		case "ListStacks":
+			_ = json.NewEncoder(w).Encode([]object{{"id": key, "name": "stack-" + key}})
+		case "ListDeployments", "ListServers":
+			fmt.Fprint(w, "[]")
+		default:
+			t.Errorf("unexpected Core call: %s", q.Type)
+		}
+	})
+	g := gateway(t, upstream.URL, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, "scripts/smoke-http.py")
+	cmd.Env = append(os.Environ(), "KOMODO_TEST_MCP_URL="+g.URL+"/mcp", "KOMODO_TEST_KEY=a", "KOMODO_TEST_SECRET=secret-a",
+		"KOMODO_TEST_KEY_B=b", "KOMODO_TEST_SECRET_B=secret-b", "KOMODO_TEST_A_VISIBLE_STACK=stack-a", "KOMODO_TEST_A_HIDDEN_STACK=stack-b", "KOMODO_TEST_B_VISIBLE_STACK=stack-b", "KOMODO_TEST_B_HIDDEN_STACK=stack-a")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("canary script failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "PASS wrong secret") {
+		t.Fatalf("script did not exercise end-to-end auth: %s", out)
+	}
+}
+
+func TestStackConfigIsTypedAndSingleTarget(t *testing.T) {
+	var calls atomic.Int64
+	upstream := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
+		calls.Add(1)
+		switch q.Type {
+		case "GetStack":
+			if r.URL.Path != "/read" || q.Params["stack"] != "fixture" {
+				t.Error("wrong GetStack wire")
+			}
+		case "CreateStack":
+			cfg, _ := q.Params["config"].(map[string]any)
+			if r.URL.Path != "/write" || q.Params["name"] != "fixture" || len(cfg) != 1 || cfg["poll_for_updates"] != false {
+				t.Error("wrong CreateStack wire")
+			}
+		case "UpdateStack":
+			cfg, _ := q.Params["config"].(map[string]any)
+			if r.URL.Path != "/write" || q.Params["id"] != "stack-id" || len(cfg) != 1 || cfg["send_alerts"] != false {
+				t.Error("wrong UpdateStack wire")
+			}
+		default:
+			t.Errorf("unexpected operation %s", q.Type)
+		}
+		_ = json.NewEncoder(w).Encode(object{"_id": object{"$oid": "stack-id"}, "name": "fixture", "config": object{"send_alerts": false, "secret": "not exported"}})
+	})
+	c := connect(t, gateway(t, upstream.URL, true).URL, "writer")
+	x := invoke(t, c, "resource_config_get", object{"kind": "stack", "target": "fixture"}, false)
+	if x["kind"] != "stack" || x["config"].(map[string]any)["secret"] != nil {
+		t.Fatalf("wrong projection: %v", x)
+	}
+	for _, v := range []struct {
+		name string
+		args object
+	}{
+		{"resource_create", object{"kind": "stack", "name": "fixture", "config": object{"poll_for_updates": false}}},
+		{"resource_config_update", object{"kind": "stack", "id": "stack-id", "config": object{"send_alerts": false}}},
+	} {
+		x := invoke(t, c, v.name, v.args, false)
+		if x["id"] != "stack-id" || x["config"] != nil {
+			t.Fatalf("unsafe write reply: %v", x)
+		}
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("expected exactly three Core operations, got %d", calls.Load())
 	}
 }

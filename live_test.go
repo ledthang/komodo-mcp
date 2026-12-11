@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +25,10 @@ func TestLiveReadOnlyCore(t *testing.T) {
 		t.Fatal("provide an HTTPS Core URL and a scoped read key and secret via environment")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	c := core{address: address, key: key, secret: secret}
+	meter := &rpcMeter{}
+	c := core{address: address, key: key, secret: secret, meter: meter}
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ss, err := server(c).Connect(ctx, serverSide, nil)
 	if err != nil {
@@ -61,6 +63,7 @@ func TestLiveReadOnlyCore(t *testing.T) {
 		t.Fatal("Core version not available; check the target and read credentials")
 	}
 	counts := map[string]int{}
+	stackIDs := map[string]bool{}
 	for page := 0; page < 32; page++ {
 		out := call("inventory", object{"page": page, "limit": 50})
 		if out["complete"] != true {
@@ -71,6 +74,16 @@ func TestLiveReadOnlyCore(t *testing.T) {
 			r := row.(map[string]any)
 			data := r["data"].(map[string]any)
 			counts[r["target"].(string)] += int(data["count"].(float64))
+			if r["target"] == "ListStacks" {
+				for _, item := range data["items"].([]any) {
+					row := item.(map[string]any)
+					id := wireID(row)
+					if id == "" || stackIDs[id] {
+						t.Fatal("inventory has a missing or duplicate stack ID")
+					}
+					stackIDs[id] = true
+				}
+			}
 			more = more || data["possibly_more"] == true
 		}
 		if !more {
@@ -102,5 +115,70 @@ func TestLiveReadOnlyCore(t *testing.T) {
 			t.Fatal("runtime page budget exhausted")
 		}
 	}
-	t.Logf("Core=%s servers=%d stacks=%d deployments=%d runtime_stacks=%d runtime_services=%d mcp_calls=%d structured_bytes=%d wall=%s", version, counts["ListServers"], counts["ListStacks"], counts["ListDeployments"], len(runtimeStacks), len(seen), nCalls, nBytes, time.Since(start).Round(time.Millisecond))
+	for id := range runtimeStacks {
+		if !stackIDs[id] {
+			t.Fatal("bulk runtime contains stack not present in caller inventory")
+		}
+	}
+	t.Logf("Core=%s servers=%d stacks=%d deployments=%d runtime_stacks=%d runtime_services=%d mcp_calls=%d core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", version, counts["ListServers"], len(stackIDs), counts["ListDeployments"], len(runtimeStacks), len(seen), nCalls, meter.calls.Load(), nBytes, meter.responseBytes.Load(), time.Since(start).Round(time.Millisecond))
+	parity := os.Getenv("KOMODO_TEST_PARITY")
+	if parity == "" {
+		return
+	}
+	if parity != "sample" && parity != "all" {
+		t.Fatal("KOMODO_TEST_PARITY must be sample or all")
+	}
+	ids := make([]string, 0, len(stackIDs))
+	for id := range stackIDs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if parity == "sample" {
+		picked := []string{}
+		pickedDown := false
+		for _, id := range ids {
+			if !runtimeStacks[id] && !pickedDown {
+				picked = append(picked, id)
+				pickedDown = true
+				break
+			}
+		}
+		for _, id := range ids {
+			if runtimeStacks[id] && len(picked) < 4 {
+				picked = append(picked, id)
+			}
+		}
+		ids = picked
+	}
+	c0, b0, n0, w0 := meter.calls.Load(), meter.responseBytes.Load(), nCalls, time.Now()
+	structured0 := nBytes
+	expected := map[string]int{}
+	for k := range seen {
+		expected[k[0]]++
+	}
+	for pos := 0; pos < len(ids); pos += 20 {
+		chunk := ids[pos:min(pos+20, len(ids))]
+		out := call("stack_services", object{"stacks": chunk})
+		if out["complete"] != true {
+			t.Fatal("granular parity check incomplete")
+		}
+		for _, val := range out["results"].([]any) {
+			r := val.(map[string]any)
+			id := r["target"].(string)
+			records := r["data"].([]any)
+			if len(records) != expected[id] {
+				t.Fatal("bulk and single-stack service count differs; retry against steady fleet")
+			}
+			checked := map[string]bool{}
+			for _, rec := range records {
+				row := rec.(map[string]any)
+				service, _ := row["service"].(string)
+				if checked[service] || !seen[[2]string{id, service}] {
+					t.Fatal("bulk and single-stack service keys differ")
+				}
+				checked[service] = true
+			}
+		}
+	}
+	t.Logf("parity=%s stacks=%d mcp_calls=%d single_stack_core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", parity, len(ids), nCalls-n0, meter.calls.Load()-c0, nBytes-structured0, meter.responseBytes.Load()-b0, time.Since(w0).Round(time.Millisecond))
 }

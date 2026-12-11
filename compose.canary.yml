@@ -1,0 +1,22 @@
+services:
+  komodo-mcp:
+    build: .
+    image: komodo-mcp:canary
+    environment:
+      KOMODO_ADDRESS: ${KOMODO_ADDRESS:?Set KOMODO_ADDRESS to the trusted Core URL}
+      KOMODO_LISTEN: 0.0.0.0:8080
+      KOMODO_ENABLE_WRITES: "false"
+      KOMODO_REGISTRY_HOSTS: ${KOMODO_REGISTRY_HOSTS:-}
+    ports:
+      - "127.0.0.1:${KOMODO_CANARY_PORT:-18080}:8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

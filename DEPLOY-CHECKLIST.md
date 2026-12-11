@@ -1,0 +1,49 @@
+# Canary deploy checklist
+
+Keep the current Komodo MCP running. Use a new local port, route and client entry. Do not test Execute or Write against production resources.
+
+## Docker base
+
+- [ ] Build the exact commit with `docker compose -f compose.canary.yml build --pull`. The Dockerfile pins the multi-arch OCI indexes for the official Go (builder) and Alpine (runtime) images. Both indexes must contain the target architecture; explicitly verify the target build/run if it is not the CI runner architecture.
+- [ ] Confirm `docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' komodo-mcp:canary` shows the expected platform and `65532:65532`. Record the Git commit, image ID, both base digests and target architecture. Refresh pins through a vetted commit and rebuild instead of relying on a moving tag.
+- [ ] Start read-only. Keep capabilities dropped and do not mount Docker socket, host directories or Core credentials. The final image includes the binary and a CA bundle copied from the pinned builder; no package download in the final stage. Verify the image config and build args do not contain secrets.
+- [ ] Confirm `/healthz` returns HTTP 204 and Compose shows healthy. This is process liveness only. Run the authenticated check below to prove Core connectivity. For a private CA, mount a **combined** trusted CA bundle read-only, set `SSL_CERT_FILE`, and verify both HTTPS hops. Do not use insecure TLS.
+- [ ] If using a reverse proxy on the host, keep the canary published on loopback. If the proxy is a separate container, use a restricted shared network instead of publishing publicly or routing to the proxy container's own loopback. Verify only the intended clients can reach the canary. For an upstream connected over loopback, set its upstream Host to the loopback address (for example, Nginx `proxy_set_header Host 127.0.0.1:18080;`); the MCP SDK rejects a non-loopback Host on a loopback socket. Keep that protection enabled.
+- [ ] Run your base/image vulnerability scan. Verify container restart, steady memory, and rollback by switching the test client back to the old endpoint. Do not attach a production client yet.
+
+```sh
+export KOMODO_ADDRESS=https://your-komodo-core.example
+docker compose -f compose.canary.yml up -d --build
+docker compose -f compose.canary.yml ps
+curl -fsS -o /dev/null http://127.0.0.1:18080/healthz
+```
+
+## Auth headers on the MCP request
+
+Every request to `/mcp`, including initialize, notifications and subsequent tool calls, carries one of each:
+
+```text
+X-Api-Key: <caller Core API key>
+X-Api-Secret: <caller Core API secret>
+```
+
+Header names are case-insensitive; keep values unchanged. HTTP mode does not read a key from the container environment, query string, cookies, session ID or `Authorization`. Let the client or relay obtain secrets from its secret store. Do not set an upstream default key in NPM, MCPHub or another relay. Every identity keeps its own header pair, even when using a shared connection/endpoint. Never include either header in access logs, traces or curl verbose output. Disable shared caching and preserve `Cache-Control: no-store`; allow the client to receive JSON or SSE.
+
+- [ ] Direct loopback: missing key or secret (or both) → HTTP 401; unexpected browser Origin → 403. Duplicate/combined credentials are rejected. An authenticated read returns Core version; a wrong, revoked or expired secret cannot read Core. The adapter's handshake checks header presence, not whether Core will authorize a tool call.
+- [ ] Repeat via the **actual** HTTPS route used by MCPHub and from the real MCP client. Verify the precise per-request forwarding above, no redirect, proxy TLS is trusted and no header/profile fallback on reconnect. Proxy/relay: test two keys consecutively **A → B → A**.
+- [ ] Use A/B keys with distinct grants, not two keys from the same account. Confirm an A-only/B-only stack appears only to that identity, and that denied Logs/Inspect do not block basic inventory. Revoke a disposable key and verify the next request no longer reads Core.
+- [ ] Write tools are absent from normal canary discovery. If testing them, use a separate write-enabled instance and disposable resources. Verify a Read key cannot write, a scoped Execute/Write key cannot reach an ungranted resource, and `update_status` verifies completion after submission. Check Core before retrying a timeout.
+- [ ] If a route supports both JSON and SSE, verify responses complete through the proxy without buffering-induced timeouts. Do not cache any authenticated response.
+
+Run the read-only probe on both routes. Inject secrets via environment from a secret store first. `KOMODO_TEST_KEY` and `KOMODO_TEST_SECRET` are identity A. Add `KOMODO_TEST_KEY_B` and `KOMODO_TEST_SECRET_B` for B. To assert real scope differences, set `KOMODO_TEST_A_VISIBLE_STACK`, `KOMODO_TEST_A_HIDDEN_STACK`, `KOMODO_TEST_B_VISIBLE_STACK`, and `KOMODO_TEST_B_HIDDEN_STACK`. The probe does not print credentials or stack names.
+
+```sh
+KOMODO_TEST_MCP_URL=http://127.0.0.1:18080/mcp python3 scripts/smoke-http.py
+KOMODO_TEST_MCP_URL=https://your-canary.example/mcp python3 scripts/smoke-http.py
+```
+
+## Evidence for sign-off
+
+- [ ] Run the read-only benchmark with `KOMODO_TEST_PARITY=all` per [README](README.md#live-smoke-test-and-rollout); compare to the old adapter with the same grants and a steady fleet. Capture visible stacks/deployments, coverage, call counts, bytes, latency, errors and unknowns. Do not compare permissions from different users.
+- [ ] If enabling `KOMODO_REGISTRY_HOSTS`, test a multi-arch public tag, a denied private registry and a rate limit. Confirm update status stays unknown when evidence is unavailable, no image layers are fetched, and no Core credential is forwarded.
+- [ ] Save the evidence with commit/route and keep the existing adapter until the live checks and rollout approval are complete.

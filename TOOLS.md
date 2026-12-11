@@ -11,6 +11,7 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | resource_get | Candidate | P0 | Read on target | Compact details for named resources |
 | fleet_health | Candidate | P0 | Read per resource | Aggregate health, offline nodes, unhealthy workloads and coverage |
 | image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime IDs/references and standalone Core image summaries; OCI evidence via container_inspect |
+| image_registry_check | Candidate (opt-in) | Read on stack | Anonymous HTTPS manifest evidence for one exact service, with explicit platform and no pulls |
 | image_updates | Candidate | P0 | Read; additional grants only when needed | Cached update hints only; no independent registry lookup |
 | container_inventory | Candidate | P0 | Endpoint-specific server/resource Read | Native bulk stack service state |
 | workload_logs | Candidate | P1 | Logs plus any Core-required base permission | Bounded multi-target logs, filters and per-target errors |
@@ -19,11 +20,11 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | update_status | Candidate | P1 | Read on update/resource | Check execution result; distinguish submitted from completed |
 | deployment_action | Candidate | P1 | Execute on deployment | Explicit lifecycle operations |
 | stack_pull | Candidate | P1 | Execute on stack | Explicit image pull; never part of read audit |
-| resource_config_get | Candidate | P2 | Read on target | Allowlisted deployment settings only |
-| resource_config_update | Candidate | P2 | Write on target | Patch deployment send_alerts / poll_for_updates only |
-| resource_create | Candidate | P2 | Core creation policy | Create an unassigned deployment record |
+| resource_config_get | Candidate | P2 | Read on target | Allowlisted stack/deployment settings only |
+| resource_config_update | Candidate | P2 | Write on target | Patch stack/deployment send_alerts / poll_for_updates only |
+| resource_create | Candidate | P2 | Core creation policy | Create an unassigned stack/deployment record |
 | resource_catalog | Candidate | P2 | Read per resource | Builds, repos, procedures, actions, schedules; verify supported types |
-| job_action | Candidate | P2 | Execute on target | Run an existing build or pull an existing repo; no scripts |
+| job_action | Candidate | P2 | Execute on target | Run an existing build or pull an existing repo; no scripts or procedure fan-out |
 
 ## Contracts
 

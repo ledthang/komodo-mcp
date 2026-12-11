@@ -20,17 +20,19 @@ type catalogInput struct {
 	inventoryInput
 	Kind string `json:"kind"`
 }
-type deployConfig struct {
+type safeConfig struct {
 	SendAlerts     *bool `json:"send_alerts,omitempty"`
 	PollForUpdates *bool `json:"poll_for_updates,omitempty"`
 }
-type deployConfigInput struct {
-	ID     string       `json:"id"`
-	Config deployConfig `json:"config"`
+type safeConfigInput struct {
+	Kind   string     `json:"kind,omitempty"`
+	ID     string     `json:"id"`
+	Config safeConfig `json:"config"`
 }
 type createInput struct {
-	Name   string       `json:"name"`
-	Config deployConfig `json:"config"`
+	Kind   string     `json:"kind,omitempty"`
+	Name   string     `json:"name"`
+	Config safeConfig `json:"config"`
 }
 type jobInput struct {
 	Kind   string `json:"kind"`
@@ -168,20 +170,25 @@ func addExtraTools(s *mcp.Server, c core) {
 		o, err := paged(ctx, c, op, in.Page, limit, nil, func(o object) object { return pick(o, "id", "_id", "name", "type", "template") })
 		return nil, o, err
 	})
-	readTool(s, "resource_config_get", "Read the allowlisted alert and image-polling settings of one deployment. Does not expose full config.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Target) {
-			return nil, nil, errors.New("invalid deployment")
+	readTool(s, "resource_config_get", "Read allowlisted alert and image-polling settings for one stack or deployment.", func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+		exactTarget
+		Kind string `json:"kind,omitempty"`
+	}) (*mcp.CallToolResult, object, error) {
+		kind, suffix := configKind(in.Kind)
+		if suffix == "" || !validTarget(in.Target) {
+			return nil, nil, errors.New("invalid kind or target")
 		}
 		var o object
-		if err := c.call(ctx, "/read/GetDeployment", object{"deployment": in.Target}, &o); err != nil {
+		if err := c.call(ctx, "/read/Get"+suffix, object{kind: in.Target}, &o); err != nil {
 			return nil, nil, err
 		}
 		cfg, ok := o["config"].(map[string]any)
-		if !ok {
-			return nil, nil, errors.New("Core omitted deployment config")
+		if !ok || wireID(o) == "" {
+			return nil, nil, errors.New("Core omitted requested config")
 		}
-		return nil, object{"id": wireID(o), "name": o["name"], "config": pick(cfg, "send_alerts", "poll_for_updates")}, nil
+		return nil, object{"id": wireID(o), "name": o["name"], "kind": kind, "config": pick(cfg, "send_alerts", "poll_for_updates")}, nil
 	})
+
 	if !c.writes {
 		return
 	}
@@ -208,22 +215,34 @@ func addExtraTools(s *mcp.Server, c core) {
 		o, err := executeSingle(ctx, c, op, object{in.Kind: in.Target})
 		return nil, o, err
 	})
-	mutateTool(s, "resource_config_update", "Patch one deployment by ID: only send_alerts and poll_for_updates. No redeploy.", func(ctx context.Context, _ *mcp.CallToolRequest, in deployConfigInput) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.ID) || (in.Config.SendAlerts == nil && in.Config.PollForUpdates == nil) {
-			return nil, nil, errors.New("provide an ID and at least one setting")
+	mutateTool(s, "resource_config_update", "Patch one stack or deployment by ID: only send_alerts and poll_for_updates. No redeploy.", func(ctx context.Context, _ *mcp.CallToolRequest, in safeConfigInput) (*mcp.CallToolResult, object, error) {
+		_, suffix := configKind(in.Kind)
+		if suffix == "" || !validTarget(in.ID) || (in.Config.SendAlerts == nil && in.Config.PollForUpdates == nil) {
+			return nil, nil, errors.New("provide a supported kind, ID and at least one setting")
 		}
-		o, err := c.writeDeployment(ctx, "UpdateDeployment", object{"id": in.ID, "config": in.Config})
+		o, err := c.writeResource(ctx, "Update"+suffix, object{"id": in.ID, "config": in.Config})
 		return nil, o, err
 	})
-	mutateTool(s, "resource_create", "Create one deployment record with allowlisted settings, without assigning a host, image, or deploying.", func(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Name) {
-			return nil, nil, errors.New("invalid deployment name")
+	mutateTool(s, "resource_create", "Create an unassigned stack or deployment record without a host, image, compose contents or deploy.", func(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, object, error) {
+		_, suffix := configKind(in.Kind)
+		if suffix == "" || !validTarget(in.Name) {
+			return nil, nil, errors.New("invalid kind or resource name")
 		}
-		o, err := c.writeDeployment(ctx, "CreateDeployment", object{"name": in.Name, "config": in.Config})
+		o, err := c.writeResource(ctx, "Create"+suffix, object{"name": in.Name, "config": in.Config})
 		return nil, o, err
 	})
 }
-func (c core) writeDeployment(ctx context.Context, op string, params object) (object, error) {
+func configKind(kind string) (string, string) {
+	if kind == "" || kind == "deployment" {
+		return "deployment", "Deployment"
+	}
+	if kind == "stack" {
+		return "stack", "Stack"
+	}
+	return "", ""
+}
+
+func (c core) writeResource(ctx context.Context, op string, params object) (object, error) {
 	var o object
 	if err := c.call(ctx, "/write/"+op, params, &o); err != nil {
 		return nil, fmt.Errorf("write not confirmed: %w; check Core before retrying", err)

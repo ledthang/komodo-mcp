@@ -4,15 +4,17 @@ Historical baseline (homelab incident #13): 46 stacks, 42 running, one standalon
 
 | Milestone | Implemented / verified locally | Still open |
 |---|---|---|
-| M0 Bootstrap | Go SDK build, locked module checksums, CI workflow, mocked HTTP MCP and Core wire tests, request-scoped key isolation, missing/duplicate credentials, timeout, no redirects, response limits and partial results | Hosted CI result and live Core schema/permission check |
+| M0 Bootstrap | Go SDK build, locked module checksums, CI workflow, mocked HTTP MCP and Core wire tests, request-scoped key isolation, missing/duplicate credentials, timeout, no redirects, response limits and partial results | Live Core schema/permission check |
 | M1 Fleet reads | Inventory, targeted stack services, native bulk stack runtime services, resource details, fleet health, capabilities; 46 fixture stack services returned in 3 client calls | Compare live caller-visible inventory against granular adapter and UI, including down stacks, a standalone deployment and mixed grants |
-| M2 Images | Cached Core hints, stack runtime IDs/references and Core-recorded digests, standalone Core image summaries and separate optional OCI metadata inspection | Verify live freshness, private registry failures and platform-specific digest parity. Independent registry queries are not implemented; standalone runtime evidence requires targeted Inspect |
+| M2 Images | Cached Core hints, stack runtime IDs/references and Core-recorded digests, standalone Core image summaries and separate optional OCI metadata inspection; opt-in anonymous, allowlisted registry manifest checks | Live freshness and platform parity. Private registry credentials are deliberately not shared; denied lookups remain unknown |
 | M3 Diagnostics | Bounded targeted logs, safe-field container inspect, server metrics | Live Logs/Inspect permission cases and review redaction against representative logs |
 | M4 Operations | Opt-in single-target stack/deployment lifecycle and pull; updates distinguish submission from success | Disposable Core tests for Read denial, scoped Execute, and operation completion |
-| M5 Typed config | Opt-in deployment record create/boolean patch; restricted catalog and build/repo actions | Live Core create/Write/Execute policy matrix; broader resource/config/procedure actions intentionally not exposed in this candidate |
-| M6 Release | Non-root container definition and rollout/runbook; smoke test reports calls, bytes and coverage | Build image in CI, real benchmark against existing adapter, canary, and explicit approval before production replacement |
+| M5 Typed config | Opt-in stack/deployment record create and typed boolean patch, restricted catalog and build/repo actions | Live Core create/Write/Execute policy matrix; procedure execution excluded because Core uses its procedure service user for nested steps, not the caller |
+| M6 Release | Digest-pinned Docker bases, non-root read-only Compose canary, HTTP header probe and live bulk/granular benchmark | Real benchmark against existing adapter, canary, and explicit approval before production replacement |
 
 ## Live acceptance order
+
+Use the [Docker and MCP auth checklist](DEPLOY-CHECKLIST.md) for the canary.
 
 1. Verify the deployed Core version. Run the README smoke test with two distinct, scoped read identities. Compare live counts and rows against Core and the existing adapter with the same access grants. Compare stock single-stack service results against bulk rows for several stacks; keep unknowns separate from denial and stale observations.
 2. Capture workload counts, MCP calls, upstream calls, elapsed time, payload bytes, unknown rate and failures. The fixture test measures only coverage and call count; it is not a live performance claim. Targets are 2–5 MCP calls for common inventory, 10 for a routine audit including tracking/policy tools, 15 for a typical full audit excluding writes.

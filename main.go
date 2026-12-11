@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,10 +22,16 @@ import (
 type core struct {
 	address, key, secret string
 	writes               bool
+	meter                *rpcMeter
 }
 
 var slots = make(chan struct{}, 4)
 var client = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+type rpcMeter struct {
+	calls         atomic.Int64
+	responseBytes atomic.Int64
+}
 
 func (c core) call(ctx context.Context, route string, params any, out any) error {
 	select {
@@ -48,6 +55,10 @@ func (c core) call(ctx context.Context, route string, params any, out any) error
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-Key", c.key)
 	req.Header.Set("X-Api-Secret", c.secret)
+	meter := c.meter
+	if meter != nil {
+		meter.calls.Add(1)
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return errors.New("Core connection failed or timed out")
@@ -68,6 +79,9 @@ func (c core) call(ctx context.Context, route string, params any, out any) error
 	data, err := io.ReadAll(io.LimitReader(res.Body, 2*1024*1024+1))
 	if err != nil {
 		return errors.New("Core response read failed")
+	}
+	if meter != nil {
+		meter.responseBytes.Add(int64(len(data)))
 	}
 	if len(data) > 2*1024*1024 {
 		return errors.New("Core response exceeds 2 MiB")
@@ -200,6 +214,7 @@ func server(c core) *mcp.Server {
 	})
 	addAuditTools(s, c)
 	addExtraTools(s, c)
+	addRegistryTool(s, c)
 	if c.writes {
 		mcp.AddTool(s, &mcp.Tool{Name: "stack_action", Description: "Execute one explicit stack start, stop, restart or deploy. May interrupt service; Core enforces Execute. Returns submission status, not verified completion.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in actionInput) (*mcp.CallToolResult, object, error) {
 			actions := map[string]string{"start": "StartStack", "stop": "StopStack", "restart": "RestartStack", "deploy": "DeployStack"}
@@ -233,7 +248,7 @@ func (w noStoreWriter) Flush() {
 }
 func httpHandler(address string, writes bool) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return server(core{address, r.Header.Get("X-Api-Key"), r.Header.Get("X-Api-Secret"), writes})
+		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes})
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -262,12 +277,15 @@ func main() {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		log.Fatal("invalid KOMODO_ADDRESS")
 	}
+	if _, err := publicRegistry(); err != nil {
+		log.Fatal(err)
+	}
 	writes := os.Getenv("KOMODO_ENABLE_WRITES") == "true"
 	if listen := os.Getenv("KOMODO_LISTEN"); listen != "" {
 		srv := &http.Server{Addr: listen, Handler: httpHandler(address, writes), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024}
 		log.Fatal(srv.ListenAndServe())
 	}
-	c := core{address, os.Getenv("KOMODO_API_KEY"), os.Getenv("KOMODO_API_SECRET"), writes}
+	c := core{address: address, key: os.Getenv("KOMODO_API_KEY"), secret: os.Getenv("KOMODO_API_SECRET"), writes: writes}
 	if !validCredential(c.key) || !validCredential(c.secret) {
 		log.Fatal("Core credentials required")
 	}
