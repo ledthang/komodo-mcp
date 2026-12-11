@@ -24,8 +24,9 @@ var client=&http.Client{Timeout:12*time.Second,CheckRedirect:func(*http.Request,
 
 func(c core) call(ctx context.Context, route string, params any, out any) error {
  select {case slots<-struct{}{}: defer func(){<-slots}();case <-ctx.Done():return ctx.Err()}
- b,err:=json.Marshal(params);if err!=nil{return err}
- req,err:=http.NewRequestWithContext(ctx,http.MethodPost,c.address+route,bytes.NewReader(b));if err!=nil{return errors.New("request construction failed")}
+ parts:=strings.Split(strings.TrimPrefix(route,"/"),"/");if len(parts)!=2{return errors.New("invalid RPC route")}
+ b,err:=json.Marshal(object{"type":parts[1],"params":params});if err!=nil{return err}
+ req,err:=http.NewRequestWithContext(ctx,http.MethodPost,c.address+"/"+parts[0],bytes.NewReader(b));if err!=nil{return errors.New("request construction failed")}
  req.Header.Set("Content-Type","application/json")
  req.Header.Set("X-Api-Key",c.key);req.Header.Set("X-Api-Secret",c.secret)
  res,err:=client.Do(req);if err!=nil{return errors.New("Core connection failed or timed out")};defer res.Body.Close()
@@ -85,7 +86,7 @@ func server(c core)*mcp.Server{
    var rows []object
    if err:=c.call(ctx,"/read/"+t,object{"page":in.Page,"limit":in.Limit},&rows);err!=nil{return nil,err}
    out:=make([]object,0,len(rows));for _,x:=range rows{out=append(out,compact(x))}
-   return object{"items":out,"page":in.Page,"count":len(out),"possibly_more":len(out)>=in.Limit},nil
+   return object{"items":out,"page":in.Page,"count":len(out),"possibly_more":len(out)>=in.Limit,"scope":"caller_visible_only"},nil
   });return nil,r,nil
  })
  mcp.AddTool(s,&mcp.Tool{Name:"stack_services",Description:"Read services for 1-20 named stacks, independently. Missing update flags are null (unknown). No Inspect or Execute preflight."},func(ctx context.Context,_ *mcp.CallToolRequest,in servicesInput)(*mcp.CallToolResult,report,error){
