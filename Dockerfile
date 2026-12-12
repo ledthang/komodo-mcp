@@ -9,6 +9,9 @@ RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -mod=readonly -
     && test -s /etc/ssl/certs/ca-certificates.crt
 
 FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+# Refresh security patches within the pinned stable branch; CI scans the result.
+RUN apk upgrade --no-cache \
+    && apk info -v busybox libcrypto3 libssl3
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/komodo-mcp /usr/local/bin/komodo-mcp
 USER 65532:65532
