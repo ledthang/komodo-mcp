@@ -20,6 +20,7 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go build -trimpath ./...
       - run: docker build --tag komodo-mcp:ci .
+      - run: KOMODO_ADDRESS=https://core.invalid docker compose -f compose.prebuilt.yml config --quiet
       - name: Check Compose and locked non-root runtime
         run: |
           set -eu
@@ -30,3 +31,59 @@ jobs:
           addr="$(docker port "$name" 8080/tcp)"
           curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://$addr/mcp")" = 401
+
+  publish:
+    name: Publish multi-platform image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ledthang/komodo-mcp'
+    needs: test
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-komodo-mcp
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ledthang/komodo-mcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and push commit-specific tag
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name komodo-publisher --driver docker-container --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.description=MCP server for Komodo Core" \
+            --provenance=false --metadata-file "$RUNNER_TEMP/image.json" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" --push .
+          digest="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")"
+          echo "PUBLISHED_REF=$IMAGE@$digest" >> "$GITHUB_ENV"
+          printf 'Published revision: %s\n' "$IMAGE@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify published platforms and runtime
+        run: |
+          set -eu
+          docker buildx imagetools inspect --raw "$PUBLISHED_REF" | \
+            jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          docker pull "$PUBLISHED_REF"
+          test "$(docker image inspect --format '{{.Config.User}}' "$PUBLISHED_REF")" = 65532:65532
+          name="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1::8080 -e KOMODO_ADDRESS=https://core.invalid \
+            -e KOMODO_LISTEN=0.0.0.0:8080 "$PUBLISHED_REF")"
+          trap 'docker rm -f "$name" >/dev/null' EXIT
+          addr="$(docker port "$name" 8080/tcp)"
+          curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
+      - name: Promote verified image to latest
+        run: |
+          set -eu
+          head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f 1)"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            docker buildx imagetools create --tag "$IMAGE:latest" "$PUBLISHED_REF"
+          fi
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
