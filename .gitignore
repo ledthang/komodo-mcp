@@ -1,3 +1,8 @@
 /komodo-mcp
-/.env
 *.test
+
+# Local environment overrides and Python caches
+.env
+.env.*
+!.env.example
+__pycache__/

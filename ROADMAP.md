@@ -1,11 +1,11 @@
 # Roadmap
 
-Historical baseline (homelab incident #13): 46 stacks, 42 running, one standalone deployment. An audit stopped after 22 successful MCP calls and 12/46 stacks. That establishes client call-budget exhaustion, not the exact platform quota or a Core server failure.
+The goal is to make routine audits practical without spending a separate MCP call on every workload. Fixture results validate coverage and call counts; they are not live fleet benchmarks.
 
 | Milestone | Implemented / verified locally | Still open |
 |---|---|---|
 | M0 Bootstrap | Go SDK build, locked module checksums, CI workflow, mocked HTTP MCP and Core wire tests, request-scoped key isolation, missing/duplicate credentials, timeout, no redirects, response limits and partial results | Live Core schema/permission check |
-| M1 Fleet reads | Inventory, targeted stack services, native bulk stack runtime services, resource details, fleet health, capabilities; 46 fixture stack services returned in 3 client calls | Compare live caller-visible inventory against granular adapter and UI, including down stacks, a standalone deployment and mixed grants |
+| M1 Fleet reads | Inventory, targeted stack services, native bulk stack runtime services, resource details, fleet health, capabilities; synthetic fleet inventory covered by bulk-call tests | Compare live caller-visible inventory against granular adapter and UI, including down stacks, a standalone deployment and mixed grants |
 | M2 Images | Cached Core hints, stack runtime IDs/references and Core-recorded digests, standalone Core image summaries and separate optional OCI metadata inspection; opt-in anonymous, allowlisted registry manifest checks | Live freshness and platform parity. Private registry credentials are deliberately not shared; denied lookups remain unknown |
 | M3 Diagnostics | Bounded targeted logs, safe-field container inspect, server metrics | Live Logs/Inspect permission cases and review redaction against representative logs |
 | M4 Operations | Opt-in single-target stack/deployment lifecycle and pull; updates distinguish submission from success | Disposable Core tests for Read denial, scoped Execute, and operation completion |
