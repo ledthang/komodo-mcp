@@ -1,5 +1,7 @@
 # Komodo MCP
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [![CI](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ledthang/komodo-mcp)](https://github.com/ledthang/komodo-mcp/releases)
 [Container images](https://github.com/ledthang/komodo-mcp/pkgs/container/komodo-mcp)
@@ -44,3 +46,7 @@ The example uses a non-root, read-only container bound to loopback. Registry che
 Core remains the authorization authority. Docker health is not application readiness, and unknown registry evidence is not proof that an image is current. Compatibility is exercised against Core 2.3.4 contracts; other versions require verification.
 
 For support, open a [sanitized issue](https://github.com/ledthang/komodo-mcp/issues). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE).
