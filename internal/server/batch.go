@@ -56,4 +56,3 @@ func batch(ctx context.Context, targets []string, f func(context.Context, string
 	}
 	return r
 }
-

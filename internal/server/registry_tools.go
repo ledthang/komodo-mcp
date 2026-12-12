@@ -15,6 +15,7 @@ type registryInput struct {
 	Architecture string `json:"architecture"`
 	Variant      string `json:"variant,omitempty"`
 }
+
 func addRegistryTool(s *mcp.Server, c core) {
 	probe, err := registry.New()
 	if err != nil || !probe.Enabled() {

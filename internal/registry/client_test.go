@@ -119,4 +119,3 @@ func TestNormalizesOnlyValidImageReferences(t *testing.T) {
 		}
 	}
 }
-

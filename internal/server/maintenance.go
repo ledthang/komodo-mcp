@@ -1,9 +1,9 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/registry"
 	"context"
 	"errors"
+	"github.com/ledthang/komodo-mcp/internal/registry"
 )
 
 type maintenanceInput struct {

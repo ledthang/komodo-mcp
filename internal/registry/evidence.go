@@ -100,5 +100,4 @@ func (c Client) Check(ctx context.Context, row map[string]any, platformInput Pla
 	return out, nil
 }
 
-
 var registrySlots = make(chan struct{}, 2)

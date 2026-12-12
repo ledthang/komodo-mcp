@@ -1,9 +1,9 @@
 package server
 
 import (
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 	"strings"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The SDK sets no-cache for streaming; these per-caller responses must not

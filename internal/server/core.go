@@ -85,4 +85,3 @@ func (c core) call(ctx context.Context, route string, params any, out any) error
 	}
 	return nil
 }
-

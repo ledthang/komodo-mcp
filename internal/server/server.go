@@ -83,4 +83,3 @@ func server(c core) *mcp.Server {
 	return s
 }
 func boolPtr(v bool) *bool { return &v }
-

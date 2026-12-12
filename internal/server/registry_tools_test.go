@@ -2,12 +2,12 @@ package server
 
 import (
 	"fmt"
+	"github.com/ledthang/komodo-mcp/internal/registry"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"github.com/ledthang/komodo-mcp/internal/registry"
 )
 
 func TestRegistryProbeRequiresCoreReadAndExactService(t *testing.T) {
