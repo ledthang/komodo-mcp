@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 func registryRealmAllowed(host, realm string) bool {
@@ -18,15 +19,39 @@ func registryRealmAllowed(host, realm string) bool {
 		(host == "lscr.io" && realm == "ghcr.io")
 }
 
-var stableVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var stableVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?package main
 
-func versionParts(s string) ([3]uint64, bool) {
-	var out [3]uint64
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+func registryRealmAllowed(host, realm string) bool {
+	return host == realm ||
+		((host == "registry-1.docker.io" || host == "docker.n8n.io") && realm == "auth.docker.io") ||
+		(host == "lscr.io" && realm == "ghcr.io")
+}
+
+var stableVersion = regexp.MustCompile()
+
+func versionParts(s string) ([4]uint64, bool) {
+	var out [4]uint64
 	m := stableVersion.FindStringSubmatch(s)
 	if m == nil {
 		return out, false
 	}
 	for i := range out {
+		if m[i+1] == "" {
+			continue
+		}
 		n, err := strconv.ParseUint(m[i+1], 10, 64)
 		if err != nil {
 			return out, false
@@ -42,7 +67,7 @@ func versionChange(old, next string) string {
 	if !ok || !good {
 		return "unknown"
 	}
-	for i, kind := range []string{"major", "minor", "patch"} {
+	for i, kind := range []string{"major", "minor", "patch", "patch"} {
 		if b[i] < a[i] {
 			return "downgrade"
 		}
@@ -53,14 +78,14 @@ func versionChange(old, next string) string {
 	return "same_version"
 }
 
-func (c registryClient) configVersion(ctx context.Context, ref imageRef, in registryInput, digest string) (string, error) {
+func (c registryClient) configVersion(ctx context.Context, ref imageRef, in registryInput, digest string) (versionEvidence, error) {
 	ref.selector = digest
 	m, err := c.fetch(ctx, ref)
 	if err != nil {
-		return "", err
+		return versionEvidence{}, err
 	}
 	if !manifestMedia(m.mediaType) || !sha256Digest.MatchString(m.config) {
-		return "", errors.New("image config digest unavailable")
+		return versionEvidence{}, errors.New("image config digest unavailable")
 	}
 	host := ref.host
 	if host == "docker.io" {
@@ -69,30 +94,30 @@ func (c registryClient) configVersion(ctx context.Context, ref imageRef, in regi
 	u := url.URL{Scheme: "https", Host: host, Path: "/v2/" + ref.path + "/blobs/" + m.config}
 	res, err := c.get(ctx, u.String(), "application/octet-stream", "")
 	if err != nil {
-		return "", err
+		return versionEvidence{}, err
 	}
 	if res.StatusCode == http.StatusUnauthorized {
 		challenge := res.Header.Get("WWW-Authenticate")
 		res.Body.Close()
 		token, err := c.token(ctx, challenge, host, ref.path)
 		if err != nil {
-			return "", err
+			return versionEvidence{}, err
 		}
 		res, err = c.get(ctx, u.String(), "application/octet-stream", token)
 		if err != nil {
-			return "", err
+			return versionEvidence{}, err
 		}
 	}
 	res, err = followConfigRedirects(ctx, res, u.String())
 	if err != nil {
-		return "", err
+		return versionEvidence{}, err
 	}
 	b, err := registryBody(res, 1024*1024)
 	if err != nil {
-		return "", err
+		return versionEvidence{}, err
 	}
 	if fmt.Sprintf("sha256:%x", sha256.Sum256(b)) != m.config {
-		return "", errors.New("image config digest mismatch")
+		return versionEvidence{}, errors.New("image config digest mismatch")
 	}
 	var data struct {
 		OS           string `json:"os"`
@@ -100,16 +125,13 @@ func (c registryClient) configVersion(ctx context.Context, ref imageRef, in regi
 		Variant      string `json:"variant"`
 		Config       struct {
 			Labels map[string]string `json:"Labels"`
+			Env    []string          `json:"Env"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(b, &data) != nil || data.OS != in.OS || data.Architecture != in.Architecture || (in.Variant != "" && data.Variant != in.Variant) {
-		return "", errors.New("image config platform mismatch")
+		return versionEvidence{}, errors.New("image config platform mismatch")
 	}
-	v := data.Config.Labels["org.opencontainers.image.version"]
-	if _, ok := versionParts(v); !ok {
-		return "", errors.New("stable OCI version unavailable")
-	}
-	return v, nil
+	return resolveVersion(ref, data.Config.Labels, data.Config.Env)
 }
 
 func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef, in registryInput, old, next string, out object) {
@@ -120,12 +142,91 @@ func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef
 		out["version_reason"] = err.Error()
 		return
 	}
-	out["core_recorded_version"] = a
+	out["core_recorded_version"] = a.Value
+	out["core_recorded_version_field"] = a.Field
 	b, err := c.configVersion(ctx, ref, in, next)
 	if err != nil {
 		out["version_reason"] = err.Error()
 		return
 	}
-	out["registry_version"] = b
-	out["version_change"] = versionChange(a, b)
+	out["registry_version"] = b.Value
+	out["registry_version_field"] = b.Field
+	if a.Field != b.Field {
+		out["version_reason"] = "version evidence fields differ"
+		return
+	}
+	out["version_change"] = versionChange(a.Value, b.Value)
+}
+
+type versionEvidence struct {
+	Value string
+	Field string
+}
+
+var linuxserverVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)-ls[0-9]+$`)
+var plexVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)-[a-f0-9]{7,40}$`)
+
+// Only well-defined publisher fields are considered. Never return raw labels
+// or environment values. Suffix removal is publisher-specific, not generic.
+func resolveVersion(ref imageRef, labels map[string]string, env []string) (versionEvidence, error) {
+	ls := (ref.host == "lscr.io" || ref.host == "ghcr.io" || ref.host == "docker.io") && strings.HasPrefix(ref.path, "linuxserver/")
+	plex := ref.host == "ghcr.io" && ref.path == "hotio/plex"
+	ha := ref.host == "ghcr.io" && ref.path == "home-assistant/home-assistant"
+	normalize := func(value string) string {
+		if len(value) > 96 {
+			return ""
+		}
+		if ls {
+			if m := linuxserverVersion.FindStringSubmatch(value); m != nil {
+				value = m[1]
+			}
+		}
+		if plex {
+			if m := plexVersion.FindStringSubmatch(value); m != nil {
+				value = m[1]
+			}
+		}
+		if _, ok := versionParts(value); ok {
+			return value
+		}
+		return ""
+	}
+	keys := []string{"org.opencontainers.image.version"}
+	if ls || plex {
+		keys = append(keys, "build_version", "org.label-schema.version")
+	}
+	if ha {
+		keys = append(keys, "io.hass.version")
+	}
+	for _, key := range keys {
+		if value := normalize(labels[key]); value != "" {
+			return versionEvidence{Value: value, Field: "label:" + key}, nil
+		}
+	}
+	// Explicit application-specific variables only; generic VERSION may be
+	// a dependency version or secret. Conflicting duplicate values fail closed.
+	envKey := ""
+	if plex {
+		envKey = "PLEX_VERSION"
+	} else if ls && ref.path == "linuxserver/emby" {
+		envKey = "EMBY_VERSION"
+	}
+	if envKey != "" {
+		found := ""
+		for _, entry := range env {
+			key, value, ok := strings.Cut(entry, "=")
+			if !ok || key != envKey {
+				continue
+			}
+			value = normalize(value)
+			if value == "" || (found != "" && found != value) {
+				return versionEvidence{}, errors.New("ambiguous application version metadata")
+			}
+			found = value
+		}
+		if found != "" {
+			return versionEvidence{Value: found, Field: "env:" + envKey}, nil
+		}
+	}
+	return versionEvidence{}, errors.New("supported publisher version metadata unavailable")
 }

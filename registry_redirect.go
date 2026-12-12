@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -42,7 +45,7 @@ func followConfigRedirects(ctx context.Context, res *http.Response, origin strin
 		req.Header.Set("Accept", "application/octet-stream")
 		res, err = client.Do(req)
 		if err != nil {
-			return nil, errors.New("blob redirect request failed")
+			return nil, redirectDiagnostic(err)
 		}
 		base = next
 	}
@@ -58,4 +61,26 @@ func configRedirectURL(base *url.URL, location string) (*url.URL, error) {
 		return nil, errors.New("unsafe blob redirect destination")
 	}
 	return next, nil
+}
+
+func redirectDiagnostic(err error) error {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var unknown x509.UnknownAuthorityError
+	var network net.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("blob redirect deadline exceeded")
+	case errors.Is(err, context.Canceled):
+		return errors.New("blob redirect canceled")
+	case errors.As(err, &dns):
+		return errors.New("blob redirect DNS failure")
+	case errors.As(err, &cert), errors.As(err, &unknown):
+		return errors.New("blob redirect TLS certificate verification failed")
+	case errors.As(err, &network) && network.Timeout():
+		return errors.New("blob redirect network timeout")
+	default:
+		// Do not return URL errors: signed CDN queries are credentials.
+		return errors.New("blob redirect transport or destination policy failed")
+	}
 }
