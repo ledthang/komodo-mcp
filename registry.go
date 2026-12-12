@@ -135,6 +135,9 @@ func (c registryClient) get(ctx context.Context, uri, accept, token string) (*ht
 	if err != nil {
 		return nil, errors.New("invalid registry request")
 	}
+	if err := registryCooldowns.check(req.URL.Host, time.Now()); err != nil {
+		return nil, err
+	}
 	req.Header.Set("Accept", accept)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -142,6 +145,9 @@ func (c registryClient) get(ctx context.Context, uri, accept, token string) (*ht
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, errRegistryRequest
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		registryCooldowns.record(req.URL.Host, resp.Header.Get("Retry-After"), time.Now())
 	}
 	return resp, nil
 }

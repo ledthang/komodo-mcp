@@ -43,3 +43,7 @@ Versioned publishing: CI creates a release and versioned image tag only after pu
 Implemented bounded digest-only metadata caches, explicit batch-deadline outcomes, and read-only image-ID/Docker-health verification. Application readiness remains external; manifest pinning must be performed in the deployment source of truth, not by arbitrary Compose mutation. No private registry credentials or arbitrary network health probes added. Live permission matrix remains waived.
 
 Release recovery: same-commit source tags and matching version-image digests can be reused after partial publication. Conflicting tags fail closed. A rebuilt image with a different digest still requires manual reconciliation; never move an existing release tag automatically. v0.3.0 adds verification, not automatic source-of-truth pinning or arbitrary application probes.
+
+### v0.3.1
+
+Bounded per-HTTP-host registry cooldown following HTTP 429, with a 30-second default and local suppression capped at 15 minutes. No automatic retry of 429. The cooldown does not cover redirected CDN requests, and in-flight requests may complete. Live permission isolation remains waived. Source-of-truth digest pinning and application-specific readiness remain external integration work.

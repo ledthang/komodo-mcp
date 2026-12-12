@@ -43,3 +43,5 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 - Exact Core operation names and permission behavior must be verified before graduating each planned tool.
 
 `maintenance_verify` compares an explicitly approved OCI config digest against Docker's running image ID and reports Docker health, never application readiness. Registry checks expose config IDs when supported version evidence is verified. Pin the manifest digest in the deployment source of truth before deploying for strict integrity. Registry caches are bounded, anonymous, digest-only and TTL-limited; mutable tags and Core authorization are always checked fresh.
+
+Registry HTTP 429 activates a bounded per-host cooldown for subsequent direct registry/token requests. Cooldown results are unknown, not current. No automatic retries or quota bypass; mutable tags remain uncached.
