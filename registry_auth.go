@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -24,90 +22,6 @@ func (a registryCredential) valid() bool {
 	return len(a.host) <= 253 && registryHost.MatchString(a.host) &&
 		a.host != "docker.io" && validCredential(a.username) &&
 		!strings.Contains(a.username, ":") && validCredential(a.password)
-}
-
-// JSON object with exact host keys. Reject duplicates instead of silently
-// overwriting credentials. No secret values appear in diagnostics.
-func parseRegistryCredentials(raw string, legacy registryCredential) (registryCredentials, error) {
-	deny := errors.New("invalid registry credentials")
-	out := registryCredentials{}
-	if !legacy.valid() || len(raw) > 8192 {
-		return nil, deny
-	}
-	if raw == "" {
-		if legacy.host != "" {
-			out[legacy.host] = legacy
-		}
-		return out, nil
-	}
-	if legacy != (registryCredential{}) {
-		return nil, deny
-	}
-	d := json.NewDecoder(strings.NewReader(raw))
-	start, err := d.Token()
-	if err != nil || start != json.Delim('{') {
-		return nil, deny
-	}
-	for d.More() {
-		key, err := d.Token()
-		host, ok := key.(string)
-		if err != nil || !ok || len(out) >= 16 {
-			return nil, deny
-		}
-		if _, exists := out[host]; exists {
-			return nil, deny
-		}
-		var value struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
-		}
-		d.DisallowUnknownFields()
-		if d.Decode(&value) != nil {
-			return nil, deny
-		}
-		a := registryCredential{host: host, username: value.Username, password: value.Password}
-		if host == "" || !a.valid() {
-			return nil, deny
-		}
-		out[host] = a
-	}
-	end, err := d.Token()
-	if err != nil || end != json.Delim('}') {
-		return nil, deny
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, deny
-	}
-	return out, nil
-}
-
-func registryCredentialFromHeaders(h http.Header) registryCredential {
-	return registryCredential{host: h.Get("X-Registry-Host"), username: h.Get("X-Registry-Username"), password: h.Get("X-Registry-Password")}
-}
-
-func registryCredentialsFromHeaders(h http.Header) registryCredentials {
-	auth, _ := parseRegistryCredentials(h.Get("X-Registry-Auth"), registryCredentialFromHeaders(h))
-	return auth
-}
-
-func validRegistryHeaders(h http.Header) bool {
-	count := 0
-	for _, name := range []string{"X-Registry-Host", "X-Registry-Username", "X-Registry-Password"} {
-		values := h.Values(name)
-		if len(values) == 0 {
-			continue
-		}
-		if len(values) != 1 || !validCredential(values[0]) {
-			return false
-		}
-		count++
-	}
-	raw := h.Values("X-Registry-Auth")
-	if len(raw) > 1 || (len(raw) == 1 && (raw[0] == "" || count != 0)) || (count != 0 && count != 3) {
-		return false
-	}
-	_, err := parseRegistryCredentials(h.Get("X-Registry-Auth"), registryCredentialFromHeaders(h))
-	return err == nil
 }
 
 // Wildcard is not permission to send credentials. Only an explicitly trusted

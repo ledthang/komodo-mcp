@@ -91,6 +91,16 @@ OCI config blob redirects only: at most three HTTPS hops on port 443, public-IP-
 
 ### Private registries
 
-Use an explicitly allowlisted HTTPS registry host (including its port when present). For Streamable HTTP, send `X-Registry-Host`, `X-Registry-Username` and `X-Registry-Password` together with the existing Core headers on each request. Use a read-only registry account or token as the password. Stdio uses `KOMODO_REGISTRY_AUTH_HOST`, `KOMODO_REGISTRY_AUTH_USERNAME`, and `KOMODO_REGISTRY_AUTH_PASSWORD`. Never place secrets in tool arguments, repository files, logs or shared proxy defaults. Configure TLS and trusted CA verification for both hops. Multiple exact registries per caller request via a credential map; Basic challenge or same-host Bearer token exchange with repository pull scope. Cross-host authenticated token realms and Docker Hub alias authentication are not supported. Wildcard alone never authorizes credentials; no authenticated digest cache, no credential forwarding to redirects, no fallback to shared credentials. Use independently scoped registry identities for different callers. Anonymous public lookups remain unchanged.
+Set `KOMODO_REGISTRY_CONFIG=/config/registries.yaml` and mount the YAML file read-only. The operator owns the registry identities; MCP clients send only their existing Core credentials. Registry metadata access requires Core Read on the exact service, but registry access itself uses the configured instance-wide service account. Use least-privilege read-only registry accounts; isolate instances if callers require different registry privileges.
 
-For multiple registries, use the `X-Registry-Auth` header with a compact JSON object, e.g. `{"registry.example":{"username":"reader","password":"TOKEN"}}`. Stdio accepts the same JSON through `KOMODO_REGISTRY_AUTH`. Up to 16 exact hosts, 8192 bytes; do not mix legacy and map formats. JSON can be supplied as a quoted YAML configuration value using secret injection. Anonymous access is attempted first; if Bearer authentication is rejected, attempt anonymous token exchange once. Basic authentication already follows an anonymous challenge. Never retry anonymously after rate limits, integrity or transport failures. HTTP credentials are per request, never process-wide defaults.
+```yaml
+registries:
+  registry.example.com:
+    username: reader
+    password_env: REGISTRY_PAT
+  registry2.example.com:5000:
+    username: reader
+    password_env: OTHER_REGISTRY_PAT
+```
+
+Inject the named secrets into the Komodo MCP process environment. Explicitly include each exact host (including port) in `KOMODO_REGISTRY_HOSTS`; wildcard alone cannot authorize credentials. Missing config or empty secret means anonymous access. Basic and same-host Bearer challenges are supported; rejected Bearer credentials fall back to anonymous token exchange once. Basic already starts with an anonymous request. Rate limits, transport, TLS and integrity errors do not trigger fallback. Cross-host authenticated token realms are unsupported. Authenticated metadata bypasses shared caches. Never put actual secrets in YAML, tool arguments, headers or logs. Config loads at startup; restart to rotate secrets. Up to 32 entries; invalid config fails startup. v0.5.0 removes the prior registry-specific HTTP headers and stdio credential-map environment variables; migrate to the same server-side YAML in both modes.

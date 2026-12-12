@@ -103,7 +103,12 @@ func indexMedia(s string) bool {
 	return false
 }
 func publicRegistry() (registryClient, error) {
-	return newRegistryClient(os.Getenv("KOMODO_REGISTRY_HOSTS"))
+	c, err := newRegistryClient(os.Getenv("KOMODO_REGISTRY_HOSTS"))
+	if err != nil {
+		return c, err
+	}
+	c.auth = configuredRegistryAuth
+	return c, nil
 }
 
 func registryBody(res *http.Response, max int64) ([]byte, error) {
@@ -315,8 +320,7 @@ func addRegistryTool(s *mcp.Server, c core) {
 	if err != nil || len(registry.allowed) == 0 {
 		return
 	}
-	registry.auth = c.registryAuth
-	readTool(s, "image_registry_check", "Check one exact readable stack service against an allowlisted registry. HTTPS metadata only; optional host-bound caller registry credentials, no pull or Core key to registry. Platform is explicit.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryInput) (*mcp.CallToolResult, object, error) {
+	readTool(s, "image_registry_check", "Check one exact readable stack service against an allowlisted registry. HTTPS metadata only; optional operator-configured host-bound registry credentials, no pull or Core key to registry. Platform is explicit.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryInput) (*mcp.CallToolResult, object, error) {
 		o, err := registryCheckOne(ctx, c, registry, in)
 		return nil, o, err
 	})

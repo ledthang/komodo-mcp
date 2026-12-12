@@ -77,54 +77,6 @@ func TestRegistryPrivateAuth(t *testing.T) {
 	}
 }
 
-func TestRegistryHeaderValidation(t *testing.T) {
-	h := http.Header{}
-	if !validRegistryHeaders(h) {
-		t.Fatal("anonymous request rejected")
-	}
-	h.Set("X-Registry-Host", "registry.example")
-	if validRegistryHeaders(h) {
-		t.Fatal("partial credentials accepted")
-	}
-	h.Set("X-Registry-Username", "reader")
-	h.Set("X-Registry-Password", "fixture-token")
-	if !validRegistryHeaders(h) {
-		t.Fatal("valid credentials rejected")
-	}
-	h.Add("X-Registry-Password", "duplicate")
-	if validRegistryHeaders(h) {
-		t.Fatal("duplicate credentials accepted")
-	}
-}
-
-func TestMultiRegistryCredentials(t *testing.T) {
-	raw := `{"registry.example":{"username":"one","password":"token-a"},"other.example:443":{"username":"two","password":"token-b"}}`
-	auth, err := parseRegistryCredentials(raw, registryCredential{})
-	if err != nil || len(auth) != 2 {
-		t.Fatal("multi-registry parse failed")
-	}
-	c, err := newRegistryClient("registry.example,other.example:443,*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.auth = auth
-	if !c.authFor("registry.example") || !c.authFor("other.example:443") || c.authFor("other.example") || c.authFor("third.example") {
-		t.Fatal("incorrect host matching")
-	}
-	if _, err := parseRegistryCredentials(`{"registry.example":{"username":"a","password":"b"},"registry.example":{"username":"c","password":"d"}}`, registryCredential{}); err == nil {
-		t.Fatal("duplicate registry host accepted")
-	}
-	h := http.Header{}
-	h.Set("X-Registry-Auth", raw)
-	if !validRegistryHeaders(h) {
-		t.Fatal("valid map rejected")
-	}
-	h.Set("X-Registry-Host", "registry.example")
-	if validRegistryHeaders(h) {
-		t.Fatal("mixed auth formats accepted")
-	}
-}
-
 func TestRegistryAnonymousFallback(t *testing.T) {
 	var realm string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

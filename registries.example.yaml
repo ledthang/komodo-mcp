@@ -1,0 +1,4 @@
+registries:
+  registry.example.com:
+    username: reader
+    password_env: REGISTRY_PAT

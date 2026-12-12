@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/distribution/reference v0.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	go.yaml.in/yaml/v3 v3.0.6
 )
 
 require (

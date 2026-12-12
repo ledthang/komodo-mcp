@@ -55,3 +55,7 @@ Opt-in caller-scoped private registry credentials, exact explicit host allowlist
 ### v0.4.1
 
 Multi-registry credential maps, legacy header compatibility, anonymous fallback after Bearer authorization rejection. No shared authenticated cache. Cross-host authenticated token realms remain unsupported.
+
+### v0.5.0
+
+Server-owned multi-registry YAML configuration with environment secret references replaces registry-specific client headers. Shared service-account trust boundary is explicit; Core Read remains request-scoped. Missing secrets use anonymous access. Authenticated metadata caches remain disabled.

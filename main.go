@@ -23,7 +23,6 @@ type core struct {
 	address, key, secret string
 	writes               bool
 	meter                *rpcMeter
-	registryAuth         registryCredentials
 }
 
 var slots = make(chan struct{}, 4)
@@ -201,7 +200,7 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
-var buildVersion = "0.4.1-dev"
+var buildVersion = "0.5.0-dev"
 
 func server(c core) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: buildVersion}, nil)
@@ -284,7 +283,7 @@ func (w noStoreWriter) Flush() {
 }
 func httpHandler(address string, writes bool) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes, registryAuth: registryCredentialsFromHeaders(r.Header)})
+		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes})
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -297,10 +296,6 @@ func httpHandler(address string, writes bool) http.Handler {
 		k, s := r.Header.Values("X-Api-Key"), r.Header.Values("X-Api-Secret")
 		if len(k) != 1 || len(s) != 1 || !validCredential(k[0]) || !validCredential(s[0]) {
 			http.Error(w, "credentials required", 401)
-			return
-		}
-		if !validRegistryHeaders(r.Header) {
-			http.Error(w, "invalid registry credentials", http.StatusBadRequest)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 128*1024)
@@ -317,6 +312,10 @@ func main() {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		log.Fatal("invalid KOMODO_ADDRESS")
 	}
+	configuredRegistryAuth, err = loadRegistryConfig(os.Getenv("KOMODO_REGISTRY_CONFIG"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	if _, err := publicRegistry(); err != nil {
 		log.Fatal(err)
 	}
@@ -326,11 +325,6 @@ func main() {
 		log.Fatal(srv.ListenAndServe())
 	}
 	c := core{address: address, key: os.Getenv("KOMODO_API_KEY"), secret: os.Getenv("KOMODO_API_SECRET"), writes: writes}
-	legacy := registryCredential{host: os.Getenv("KOMODO_REGISTRY_AUTH_HOST"), username: os.Getenv("KOMODO_REGISTRY_AUTH_USERNAME"), password: os.Getenv("KOMODO_REGISTRY_AUTH_PASSWORD")}
-	c.registryAuth, err = parseRegistryCredentials(os.Getenv("KOMODO_REGISTRY_AUTH"), legacy)
-	if err != nil {
-		log.Fatal("invalid registry credentials")
-	}
 	if !validCredential(c.key) || !validCredential(c.secret) {
 		log.Fatal("Core credentials required")
 	}

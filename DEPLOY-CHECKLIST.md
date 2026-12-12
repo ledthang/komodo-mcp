@@ -56,4 +56,4 @@ Before selecting a service, confirm the stack is running and Compose mode. Selec
 
 Maintainer acceptance exception: live A/B scoped-key checks are deferred; do not record them as passed. Automated permission regression tests remain mandatory.
 
-- [ ] For optional private registry authentication, use independently scoped read-only registry identities via TLS-protected per-caller headers. Confirm correct credentials succeed, wrong or absent credentials fail for private content, duplicate/partial headers are rejected, and credentials never leave the explicitly trusted host. Do not expose credentials in tool arguments, traces, or response bodies.
+- [ ] For optional private registry authentication, use read-only registry identities configured through server-side YAML and environment. Confirm correct credentials succeed, wrong or absent credentials fall back to anonymous and fail for private content, invalid YAML is rejected, and credentials never leave the explicitly trusted host. Do not expose credentials in tool arguments, traces, or response bodies.
