@@ -6,7 +6,7 @@ Komodo Core decides what each API identity can see or do. The adapter does not r
 
 ## Quick start: Docker
 
-The prebuilt image supports Linux AMD64 and ARM64. You only need [`compose.prebuilt.yml`](compose.prebuilt.yml) and [`.env.example`](.env.example) in the same directory.
+**You need:** Docker with the Compose plugin and Linux containers (AMD64 or ARM64), a reachable Komodo Core URL, and a scoped Core API key for the MCP client. Put [`compose.prebuilt.yml`](compose.prebuilt.yml) and [`.env.example`](.env.example) in the same directory.
 
 ```sh
 cp .env.example .env
@@ -15,22 +15,33 @@ docker compose --env-file .env -f compose.prebuilt.yml up -d --pull always
 docker compose --env-file .env -f compose.prebuilt.yml ps
 ```
 
-The default host endpoint is `http://127.0.0.1:18080/mcp`; change `KOMODO_PORT` in `.env` if the port is in use. `curl -fsS http://127.0.0.1:18080/healthz` exits successfully with an empty body when the process is up. Keep API keys out of the Compose file and `.env`; configure them on the client instead.
-
-For reproducible deployments, set `KOMODO_IMAGE=ghcr.io/ledthang/komodo-mcp@sha256:<digest>` using the digest reported by a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml). To build locally from a full checkout, use `compose.canary.yml` and `up -d --build` instead.
-
-Point a server-side MCP client at `http://127.0.0.1:18080/mcp` using **Streamable HTTP**. Configure these headers from your client's secret store on **every** request:
+Point your server-side MCP client at `http://127.0.0.1:18080/mcp` using **Streamable HTTP**. Set both headers on every request from your client's secret store:
 
 | Header | Value |
 |---|---|
-| `X-Api-Key` | Caller's Komodo Core API key |
-| `X-Api-Secret` | Caller's Komodo Core API secret |
+| `X-Api-Key` | Caller's Core API key |
+| `X-Api-Secret` | Caller's Core API secret |
 
-The example binds to loopback and runs as a non-root user with a read-only filesystem. `/healthz` only checks that the process is running; an authenticated `inventory` call verifies access to Core. For remote clients, put the endpoint behind TLS and follow the [deployment checklist](DEPLOY-CHECKLIST.md).
+Call `inventory` with `{"limit": 5}` to verify that you can read the servers, stacks, and deployments visible to your key. The Compose example runs non-root, with a read-only filesystem and mutation tools disabled.
+
+## Configuration and troubleshooting
+
+| Setting in `.env` | Default | When to change it |
+|---|---|---|
+| `KOMODO_ADDRESS` | Required | Set this to your trusted Core URL; replace the example hostname. |
+| `KOMODO_PORT` | `18080` | Use another port if it is occupied. The host bind stays on loopback. |
+| `KOMODO_IMAGE` | `ghcr.io/ledthang/komodo-mcp:latest` | Pin to `ghcr.io/ledthang/komodo-mcp@sha256:<digest>` from a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml) for a repeatable deploy. |
+| `KOMODO_REGISTRY_HOSTS` | Empty | Leave off unless you need anonymous registry manifest checks on trusted hosts. |
+
+Keep Core credentials out of the Compose file and `.env`. For clients on another machine, use a TLS reverse proxy that forwards each caller's headers unchanged; follow the [deployment checklist](DEPLOY-CHECKLIST.md).
+
+- **Is the process up?** `curl -fsS http://127.0.0.1:18080/healthz` exits successfully with an empty body on HTTP 204. It does not check Core.
+- **HTTP 401 on `/mcp`?** Make sure both headers are present exactly once on every request, including initialization and through any relay.
+- **Liveness passes, but inventory fails?** Check the Core URL and its TLS trust, then confirm the caller has Read permission on the expected resources. An empty result is not proof that the fleet has no resources.
 
 ## Run from source
 
-Use Go 1.26.12 to match CI. The minimum Go version is declared in [go.mod](go.mod):
+To build a local container instead of pulling one, use `docker compose --env-file .env -f compose.canary.yml up -d --build` from a full checkout. For a standalone binary, use Go 1.26.12 to match CI. The minimum Go version is declared in [go.mod](go.mod):
 
 ```sh
 go test -race ./...
@@ -67,3 +78,5 @@ This checks authenticated reads and compares bulk service identities against sin
 Before switching clients, use the [canary checklist](DEPLOY-CHECKLIST.md) to test two scoped identities through the actual HTTPS route. Rollback is an endpoint switch; no Core data migration is needed.
 
 Upstream references: [Core 2.3.4 read API](https://github.com/moghtech/komodo/tree/v2.3.4/client/core/rs/src/api/read) and [Komodo permissions](https://komo.do/docs/configuration/permissioning).
+
+For support, [open an issue](https://github.com/ledthang/komodo-mcp/issues) with sanitized details. For vulnerability reports, see [Security](SECURITY.md).
