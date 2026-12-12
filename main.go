@@ -200,7 +200,7 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
-var buildVersion = "0.5.0-dev"
+var buildVersion = "0.5.1-dev"
 
 func server(c core) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: buildVersion}, nil)
@@ -312,7 +312,7 @@ func main() {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		log.Fatal("invalid KOMODO_ADDRESS")
 	}
-	configuredRegistryAuth, err = loadRegistryConfig(os.Getenv("KOMODO_REGISTRY_CONFIG"))
+	configuredRegistryPolicy, err = loadRegistryConfig(os.Getenv("KOMODO_REGISTRY_CONFIG"))
 	if err != nil {
 		log.Fatal(err)
 	}

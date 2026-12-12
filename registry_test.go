@@ -109,7 +109,9 @@ func TestRegistryPlatformDigestAndScope(t *testing.T) {
 }
 
 func TestRegistryProbeRequiresCoreReadAndExactService(t *testing.T) {
-	t.Setenv("KOMODO_REGISTRY_HOSTS", "docker.io")
+	previous := configuredRegistryPolicy
+	configuredRegistryPolicy = registryPolicy{hosts: []string{"docker.io"}}
+	t.Cleanup(func() { configuredRegistryPolicy = previous })
 	core := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
 		if q.Type != "ListStackServices" || q.Params["stack"] != "fixture" {
 			t.Error("wrong Core scope")
@@ -145,7 +147,9 @@ func TestNormalizesOnlyValidImageReferences(t *testing.T) {
 }
 
 func TestRegistryBatchScopeAndUnknown(t *testing.T) {
-	t.Setenv("KOMODO_REGISTRY_HOSTS", "docker.io")
+	previous := configuredRegistryPolicy
+	configuredRegistryPolicy = registryPolicy{hosts: []string{"docker.io"}}
+	t.Cleanup(func() { configuredRegistryPolicy = previous })
 	var requests atomic.Int64
 	upstream := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
 		requests.Add(1)

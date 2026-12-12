@@ -6,7 +6,10 @@ services:
       KOMODO_ADDRESS: ${KOMODO_ADDRESS:?Set KOMODO_ADDRESS to the trusted Core URL}
       KOMODO_LISTEN: 0.0.0.0:8080
       KOMODO_ENABLE_WRITES: "false"
-      KOMODO_REGISTRY_HOSTS: ${KOMODO_REGISTRY_HOSTS:-}
+      KOMODO_REGISTRY_CONFIG: /config/registries.yaml
+      REGISTRY_PAT: ${REGISTRY_PAT:-}
+    volumes:
+      - ./registries.example.yaml:/config/registries.yaml:ro
     ports:
       - "127.0.0.1:${KOMODO_CANARY_PORT:-18080}:8080"
     read_only: true

@@ -10,7 +10,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -81,7 +80,7 @@ func newRegistryClient(value string) (registryClient, error) {
 		for _, host := range strings.Split(value, ",") {
 			host = strings.TrimSpace(host)
 			if host != "*" && (!registryHost.MatchString(host) || len(host) > 253) {
-				return registryClient{}, errors.New("invalid KOMODO_REGISTRY_HOSTS")
+				return registryClient{}, errors.New("invalid registry host policy")
 			}
 			allowed[host] = true
 		}
@@ -103,11 +102,11 @@ func indexMedia(s string) bool {
 	return false
 }
 func publicRegistry() (registryClient, error) {
-	c, err := newRegistryClient(os.Getenv("KOMODO_REGISTRY_HOSTS"))
+	c, err := newRegistryClient(strings.Join(configuredRegistryPolicy.hosts, ","))
 	if err != nil {
 		return c, err
 	}
-	c.auth = configuredRegistryAuth
+	c.auth = configuredRegistryPolicy.auth
 	return c, nil
 }
 

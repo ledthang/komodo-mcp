@@ -1,4 +1,8 @@
-registries:
-  registry.example.com:
-    username: reader
-    password_env: REGISTRY_PAT
+allow_public: false
+registries: {}
+# To enable public registries, set allow_public: true.
+# Explicit hosts are trusted; use {} for anonymous-only access or:
+# registries:
+#   registry.example.com:
+#     username: reader
+#     password_env: REGISTRY_PAT

@@ -31,7 +31,7 @@ Call `inventory` with `{"limit": 5}` to verify that you can read the servers, st
 | `KOMODO_ADDRESS` | Required | Set this to your trusted Core URL; replace the example hostname. |
 | `KOMODO_PORT` | `18080` | Use another port if it is occupied. The host bind stays on loopback. |
 | `KOMODO_IMAGE` | `ghcr.io/ledthang/komodo-mcp:latest` | Pin to `ghcr.io/ledthang/komodo-mcp@sha256:<digest>` from a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml) for a repeatable deploy. |
-| `KOMODO_REGISTRY_HOSTS` | Empty | Empty disables checks; comma-separated trusted hosts or `*` for public HTTPS registries. |
+| `KOMODO_REGISTRY_CONFIG` | Empty | Path to registry YAML; unset disables checks. |
 
 Keep Core credentials out of the Compose file and `.env`. For clients on another machine, use a TLS reverse proxy that forwards each caller's headers unchanged; follow the [deployment checklist](DEPLOY-CHECKLIST.md).
 
@@ -50,7 +50,7 @@ go build -trimpath -o komodo-mcp .
 
 - **stdio (default):** point your MCP client at the binary. Set `KOMODO_ADDRESS`, `KOMODO_API_KEY` and `KOMODO_API_SECRET` in the process environment. One process uses one Core identity.
 - **Streamable HTTP:** set `KOMODO_ADDRESS` and `KOMODO_LISTEN=127.0.0.1:8080`. HTTP is stateless, rejects browser `Origin` headers and has no process-wide credential fallback. The client supplies both headers on every request. Do not log or cache authenticated traffic.
-- **Optional registry checks:** set `KOMODO_REGISTRY_HOSTS=*` for public HTTPS registries, or specify trusted hosts explicitly. Wildcard mode resolves DNS once per connection, rejects non-public or mixed address answers, dials validated IP literals on port 443, and bypasses environment proxies. Explicit hosts (including private hosts or custom ports) are operator-trusted exceptions; combine them with the wildcard if needed. TLS hostname verification and same-host token realm restrictions remain enabled. Public destinations can still be routed internally by unusual network configurations; enforce egress policy as defense in depth. `image_registry_check` reads the named service from Core and checks the requested platform over HTTPS. It never forwards Core credentials or pulls image layers. Inconclusive evidence stays unknown.
+- **Optional registry checks:** set `allow_public: true` in the registry YAML for public HTTPS registries, or specify trusted hosts under `registries`. Wildcard mode resolves DNS once per connection, rejects non-public or mixed address answers, dials validated IP literals on port 443, and bypasses environment proxies. Explicit hosts (including private hosts or custom ports) are operator-trusted exceptions; combine them with the wildcard if needed. TLS hostname verification and same-host token realm restrictions remain enabled. Public destinations can still be routed internally by unusual network configurations; enforce egress policy as defense in depth. `image_registry_check` reads the named service from Core and checks the requested platform over HTTPS. It never forwards Core credentials or pulls image layers. Inconclusive evidence stays unknown.
 - **Optional mutations:** set `KOMODO_ENABLE_WRITES=true` to expose single-target operations. Core still enforces the caller's permissions. Use a separate instance and scoped keys if you only need writes occasionally.
 
 ## Common workflows
@@ -94,6 +94,7 @@ OCI config blob redirects only: at most three HTTPS hops on port 443, public-IP-
 Set `KOMODO_REGISTRY_CONFIG=/config/registries.yaml` and mount the YAML file read-only. The operator owns the registry identities; MCP clients send only their existing Core credentials. Registry metadata access requires Core Read on the exact service, but registry access itself uses the configured instance-wide service account. Use least-privilege read-only registry accounts; isolate instances if callers require different registry privileges.
 
 ```yaml
+allow_public: true
 registries:
   registry.example.com:
     username: reader
@@ -103,4 +104,4 @@ registries:
     password_env: OTHER_REGISTRY_PAT
 ```
 
-Inject the named secrets into the Komodo MCP process environment. Explicitly include each exact host (including port) in `KOMODO_REGISTRY_HOSTS`; wildcard alone cannot authorize credentials. Missing config or empty secret means anonymous access. Basic and same-host Bearer challenges are supported; rejected Bearer credentials fall back to anonymous token exchange once. Basic already starts with an anonymous request. Rate limits, transport, TLS and integrity errors do not trigger fallback. Cross-host authenticated token realms are unsupported. Authenticated metadata bypasses shared caches. Never put actual secrets in YAML, tool arguments, headers or logs. Config loads at startup; restart to rotate secrets. Up to 32 entries; invalid config fails startup. v0.5.0 removes the prior registry-specific HTTP headers and stdio credential-map environment variables; migrate to the same server-side YAML in both modes.
+Inject the named secrets into the Komodo MCP process environment. Each exact host (including port) listed under `registries` is explicitly trusted. Use an empty mapping `{}` for anonymous-only access. An empty secret uses anonymous access without removing the host from policy. Unknown hosts are permitted anonymously only when `allow_public: true`, with public-IP HTTPS restrictions. Missing config disables registry checks. Basic and same-host Bearer challenges are supported; rejected Bearer credentials fall back to anonymous token exchange once. Basic already starts with an anonymous request. Rate limits, transport, TLS and integrity errors do not trigger fallback. Cross-host authenticated token realms are unsupported. Authenticated metadata bypasses shared caches. Never put actual secrets in YAML, tool arguments, headers or logs. Config loads at startup; restart to rotate secrets. Up to 32 entries; invalid config fails startup. v0.5.1 uses YAML as the sole registry policy and credential configuration; migrate from legacy environment allowlists and registry-specific headers. The sample Compose files mount registries.example.yaml (disabled by default); edit that file or mount your own.

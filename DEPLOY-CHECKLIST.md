@@ -47,7 +47,7 @@ KOMODO_TEST_MCP_URL=https://your-canary.example/mcp python3 scripts/smoke-http.p
 ## Evidence for sign-off
 
 - [ ] Run the read-only benchmark with `KOMODO_TEST_PARITY=all` per [README](README.md#live-smoke-test-and-rollout); compare to the old adapter with the same grants and a steady fleet. Capture visible stacks/deployments, coverage, call counts, bytes, latency, errors and unknowns. Do not compare permissions from different users.
-- [ ] If enabling `KOMODO_REGISTRY_HOSTS`, test a multi-arch public tag, a denied private registry and a rate limit. Confirm update status stays unknown when evidence is unavailable, no image layers are fetched, and no Core credential is forwarded.
+- [ ] If enabling registry checks via `KOMODO_REGISTRY_CONFIG`, test a multi-arch public tag, a denied private registry and a rate limit. Confirm update status stays unknown when evidence is unavailable, no image layers are fetched, and no Core credential is forwarded.
 - [ ] Save evidence privately and reference the commit. Remove real routes, hostnames, resource names, logs and credentials from any public report. Keep the existing adapter until live checks and rollout approval are complete.
 
 ## Maintenance acceptance
