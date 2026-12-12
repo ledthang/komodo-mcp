@@ -23,7 +23,7 @@ type core struct {
 	address, key, secret string
 	writes               bool
 	meter                *rpcMeter
-	registryAuth         registryCredential
+	registryAuth         registryCredentials
 }
 
 var slots = make(chan struct{}, 4)
@@ -201,7 +201,7 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
-var buildVersion = "0.4.0-dev"
+var buildVersion = "0.4.1-dev"
 
 func server(c core) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: buildVersion}, nil)
@@ -284,7 +284,7 @@ func (w noStoreWriter) Flush() {
 }
 func httpHandler(address string, writes bool) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes, registryAuth: registryCredentialFromHeaders(r.Header)})
+		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes, registryAuth: registryCredentialsFromHeaders(r.Header)})
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -326,8 +326,9 @@ func main() {
 		log.Fatal(srv.ListenAndServe())
 	}
 	c := core{address: address, key: os.Getenv("KOMODO_API_KEY"), secret: os.Getenv("KOMODO_API_SECRET"), writes: writes}
-	c.registryAuth = registryCredential{host: os.Getenv("KOMODO_REGISTRY_AUTH_HOST"), username: os.Getenv("KOMODO_REGISTRY_AUTH_USERNAME"), password: os.Getenv("KOMODO_REGISTRY_AUTH_PASSWORD")}
-	if !c.registryAuth.valid() {
+	legacy := registryCredential{host: os.Getenv("KOMODO_REGISTRY_AUTH_HOST"), username: os.Getenv("KOMODO_REGISTRY_AUTH_USERNAME"), password: os.Getenv("KOMODO_REGISTRY_AUTH_PASSWORD")}
+	c.registryAuth, err = parseRegistryCredentials(os.Getenv("KOMODO_REGISTRY_AUTH"), legacy)
+	if err != nil {
 		log.Fatal("invalid registry credentials")
 	}
 	if !validCredential(c.key) || !validCredential(c.secret) {

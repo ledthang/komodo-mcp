@@ -47,7 +47,7 @@ func TestRegistryPrivateAuth(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.http.Transport = srv.Client().Transport
-			c.auth = registryCredential{host: host, username: "reader", password: "fixture-token"}
+			c.auth = registryCredentials{host: {host: host, username: "reader", password: "fixture-token"}}
 			ref, err := parseImage(host + "/org/app:latest")
 			if err != nil {
 				t.Fatal(err)
@@ -60,15 +60,15 @@ func TestRegistryPrivateAuth(t *testing.T) {
 			if _, err := c.fetch(context.Background(), ref); err != nil {
 				t.Fatal(err)
 			}
-			c.auth.password = "wrong"
+			c.auth[host] = registryCredential{host: host, username: "reader", password: "wrong"}
 			if _, err := c.fetch(context.Background(), ref); err == nil {
 				t.Fatal("authenticated cache bypassed registry authorization")
 			}
-			c.auth = registryCredential{}
+			c.auth = nil
 			if _, err := c.fetch(context.Background(), ref); err == nil {
 				t.Fatal("private digest exposed to anonymous caller")
 			}
-			c.auth = registryCredential{host: host, username: "reader", password: "fixture-token"}
+			c.auth = registryCredentials{host: {host: host, username: "reader", password: "fixture-token"}}
 			c.allowed = map[string]bool{"*": true}
 			if c.authFor(host) {
 				t.Fatal("wildcard authorized credentials")
@@ -94,5 +94,70 @@ func TestRegistryHeaderValidation(t *testing.T) {
 	h.Add("X-Registry-Password", "duplicate")
 	if validRegistryHeaders(h) {
 		t.Fatal("duplicate credentials accepted")
+	}
+}
+
+func TestMultiRegistryCredentials(t *testing.T) {
+	raw := `{"registry.example":{"username":"one","password":"token-a"},"other.example:443":{"username":"two","password":"token-b"}}`
+	auth, err := parseRegistryCredentials(raw, registryCredential{})
+	if err != nil || len(auth) != 2 {
+		t.Fatal("multi-registry parse failed")
+	}
+	c, err := newRegistryClient("registry.example,other.example:443,*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.auth = auth
+	if !c.authFor("registry.example") || !c.authFor("other.example:443") || c.authFor("other.example") || c.authFor("third.example") {
+		t.Fatal("incorrect host matching")
+	}
+	if _, err := parseRegistryCredentials(`{"registry.example":{"username":"a","password":"b"},"registry.example":{"username":"c","password":"d"}}`, registryCredential{}); err == nil {
+		t.Fatal("duplicate registry host accepted")
+	}
+	h := http.Header{}
+	h.Set("X-Registry-Auth", raw)
+	if !validRegistryHeaders(h) {
+		t.Fatal("valid map rejected")
+	}
+	h.Set("X-Registry-Host", "registry.example")
+	if validRegistryHeaders(h) {
+		t.Fatal("mixed auth formats accepted")
+	}
+}
+
+func TestRegistryAnonymousFallback(t *testing.T) {
+	var realm string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			if _, _, basic := r.BasicAuth(); basic {
+				w.WriteHeader(401)
+				return
+			}
+			fmt.Fprint(w, "{\"token\":\"public-token\"}")
+			return
+		}
+		if r.Header.Get("Authorization") == "Bearer public-token" {
+			w.Header().Set("Content-Type", idx)
+			fmt.Fprint(w, indexFixture("sha256:"+strings.Repeat("1", 64)))
+			return
+		}
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf("Bearer realm=%q", realm))
+		w.WriteHeader(401)
+	}))
+	defer srv.Close()
+	realm = srv.URL + "/token"
+	host := strings.TrimPrefix(srv.URL, "https://")
+	c, err := newRegistryClient(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport = srv.Client().Transport
+	c.auth = registryCredentials{host: {host: host, username: "reader", password: "wrong"}}
+	ref, err := parseImage(host + "/org/app:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.fetch(context.Background(), ref); err != nil {
+		t.Fatal("anonymous fallback failed:", err)
 	}
 }

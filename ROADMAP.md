@@ -51,3 +51,7 @@ Bounded per-HTTP-host registry cooldown following HTTP 429, with a 30-second def
 ### v0.4.0
 
 Opt-in caller-scoped private registry credentials, exact explicit host allowlisting, Basic and same-host Bearer challenge support, authenticated cache bypass. Cross-host authenticated realms and multiple registry credentials per request are not supported. Live deployment acceptance is separate from synthetic tests.
+
+### v0.4.1
+
+Multi-registry credential maps, legacy header compatibility, anonymous fallback after Bearer authorization rejection. No shared authenticated cache. Cross-host authenticated token realms remain unsupported.

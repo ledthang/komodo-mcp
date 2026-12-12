@@ -29,7 +29,7 @@ var bearerParam = regexp.MustCompile("(?:^|,)\\s*([a-zA-Z]+)=\"([^\"\\\\\\r\\n]*
 type registryClient struct {
 	allowed map[string]bool
 	http    *http.Client
-	auth    registryCredential
+	auth    registryCredentials
 }
 type registryInput struct {
 	Stack        string `json:"stack"`
@@ -111,7 +111,7 @@ func registryBody(res *http.Response, max int64) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		switch res.StatusCode {
 		case 401, 403:
-			return nil, errors.New("registry denied anonymous access")
+			return nil, errRegistryAuthDenied
 		case 404:
 			return nil, errors.New("manifest unavailable")
 		case 429:
@@ -148,7 +148,8 @@ func (c registryClient) getAuthorized(ctx context.Context, uri, accept, token st
 		if req.URL.Scheme != "https" || !c.authFor(req.URL.Host) {
 			return nil, errors.New("registry credential destination denied")
 		}
-		req.SetBasicAuth(c.auth.username, c.auth.password)
+		credential := c.auth[req.URL.Host]
+		req.SetBasicAuth(credential.username, credential.password)
 	} else if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -373,7 +374,7 @@ func registryCheckOne(ctx context.Context, c core, registry registryClient, in r
 	}
 	out := object{"observed_at": time.Now().UTC(), "source": "anonymous_registry", "image": raw, "status": "unknown", "registry_digest": nil, "platform_digest": nil, "core_recorded_digest": nil}
 	if registry.authFor(ref.host) {
-		out["source"] = "authenticated_registry"
+		out["source"] = "registry_with_optional_auth"
 	}
 	if sha256Digest.MatchString(ref.selector) {
 		out["reason"] = "image is digest-pinned; not a tag update check"

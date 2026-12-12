@@ -47,3 +47,5 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 Registry HTTP 429 activates a bounded per-host cooldown for subsequent direct registry/token requests. Cooldown results are unknown, not current. No automatic retries or quota bypass; mutable tags remain uncached.
 
 Optional registry credentials are transport headers (HTTP) or process environment (stdio), never MCP arguments. Authenticated metadata bypasses shared immutable caches. Core Read authorization remains mandatory before registry traffic.
+
+Multi-registry auth selects exact configured hosts from a caller-specific credential map. The source `registry_with_optional_auth` indicates configured credentials, not proof of authenticated access; public fallback is allowed after authentication denial.
