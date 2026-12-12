@@ -43,6 +43,12 @@ func publicRegistryIP(ip netip.Addr) bool {
 	return true
 }
 
+var (
+	errRegistryDNS = errors.New("registry DNS resolution failed")
+	errRegistryPrivate = errors.New("registry resolved to non-public address")
+	errRegistryConnect = errors.New("registry connection failed")
+)
+
 func registryTransport(allowed map[string]bool) *http.Transport {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 	return &http.Transport{
@@ -73,24 +79,75 @@ func registryTransport(allowed map[string]bool) *http.Transport {
 			// approved literal address. TLS still verifies the original hostname.
 			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 			if err != nil || len(ips) == 0 {
-				return nil, errors.New("registry DNS resolution failed")
+				return nil, errRegistryDNS
 			}
 			for _, ip := range ips {
 				if !publicRegistryIP(ip) {
-					return nil, errors.New("registry resolved to non-public address")
+					return nil, errRegistryPrivate
 				}
 			}
-			for _, ip := range ips {
-				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-				if err == nil {
-					return conn, nil
-				}
-			}
-			return nil, errors.New("registry connection failed")
+			return dialPublicRegistry(ctx, dialer, network, port, ips)
 		},
 		TLSHandshakeTimeout: 5 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
 		MaxIdleConns:        8,
 		ForceAttemptHTTP2:   true,
 	}
+}
+
+// Race validated IPv4 and IPv6 addresses rather than exhausting the timeout
+// on one unreachable address family. Every address was checked before dialing.
+func dialPublicRegistry(ctx context.Context, dialer *net.Dialer, network, port string, ips []netip.Addr) (net.Conn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type outcome struct {
+		conn net.Conn
+	}
+	results := make(chan outcome)
+	var v4, v6 []netip.Addr
+	for _, ip := range ips {
+		if ip.Unmap().Is4() {
+			v4 = append(v4, ip.Unmap())
+		} else {
+			v6 = append(v6, ip)
+		}
+	}
+	groups := 0
+	for _, family := range [][]netip.Addr{v4, v6} {
+		if len(family) == 0 {
+			continue
+		}
+		groups++
+		go func(addresses []netip.Addr) {
+			for _, ip := range addresses {
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if err == nil {
+					select {
+					case results <- outcome{conn: conn}:
+					case <-ctx.Done():
+						conn.Close()
+					}
+					return
+				}
+				if ctx.Err() != nil {
+					return
+				}
+			}
+			select {
+			case results <- outcome{}:
+			case <-ctx.Done():
+			}
+		}(family)
+	}
+	for i := 0; i < groups; i++ {
+		select {
+		case result := <-results:
+			if result.conn != nil {
+				return result.conn, nil
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return nil, errRegistryConnect
 }

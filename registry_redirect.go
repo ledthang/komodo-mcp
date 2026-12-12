@@ -73,7 +73,11 @@ func redirectDiagnostic(err error) error {
 		return errors.New("blob redirect deadline exceeded")
 	case errors.Is(err, context.Canceled):
 		return errors.New("blob redirect canceled")
-	case errors.As(err, &dns):
+	case errors.Is(err, errRegistryPrivate):
+		return errors.New("blob redirect blocked: non-public DNS answer")
+	case errors.Is(err, errRegistryConnect):
+		return errors.New("blob redirect connection failed")
+	case errors.Is(err, errRegistryDNS), errors.As(err, &dns):
 		return errors.New("blob redirect DNS failure")
 	case errors.As(err, &cert), errors.As(err, &unknown):
 		return errors.New("blob redirect TLS certificate verification failed")

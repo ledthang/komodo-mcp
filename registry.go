@@ -114,7 +114,7 @@ func registryBody(res *http.Response, max int64) ([]byte, error) {
 		case 404:
 			return nil, errors.New("manifest unavailable")
 		case 429:
-			return nil, errors.New("registry rate limited")
+			return nil, rateLimitError(res.Header.Get("Retry-After"))
 		default:
 			return nil, fmt.Errorf("registry HTTP %d", res.StatusCode)
 		}
