@@ -197,7 +197,19 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	return tok, nil
 }
 func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, error) {
-	return retryRegistry(ctx, func() (manifest, error) { return c.fetchOnce(ctx, ref) })
+	if !c.allowed[ref.host] && !c.allowed["*"] {
+		return manifest{}, errors.New("registry not on allowlist")
+	}
+	if sha256Digest.MatchString(ref.selector) {
+		if value, ok := immutableManifests.get(ref); ok {
+			return value, nil
+		}
+	}
+	value, err := retryRegistry(ctx, func() (manifest, error) { return c.fetchOnce(ctx, ref) })
+	if err == nil && sha256Digest.MatchString(ref.selector) {
+		immutableManifests.put(ref, value)
+	}
+	return value, err
 }
 
 func (c registryClient) fetchOnce(ctx context.Context, ref imageRef) (manifest, error) {
@@ -361,7 +373,12 @@ func registryCheckOne(ctx context.Context, c core, registry registryClient, in r
 	case registrySlots <- struct{}{}:
 		defer func() { <-registrySlots }()
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		out["reason"] = "registry batch deadline reached before slot available"
+		return out, nil
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < time.Second {
+		out["reason"] = "insufficient registry batch deadline"
+		return out, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
 	defer cancel()

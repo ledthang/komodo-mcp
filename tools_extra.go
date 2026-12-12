@@ -107,6 +107,10 @@ func addExtraTools(s *mcp.Server, c core) {
 		o, err := inspectOne(ctx, c, in)
 		return nil, o, err
 	})
+	readTool(s, "maintenance_verify", "Read-only verification of an exact container against the approved image config ID and Docker health; no network probes or mutations.", func(ctx context.Context, _ *mcp.CallToolRequest, in maintenanceInput) (*mcp.CallToolResult, object, error) {
+		o, err := verifyMaintenance(ctx, c, in)
+		return nil, o, err
+	})
 	readTool(s, "server_metrics", "Read cached metrics for one server.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
 		o, err := metricsOne(ctx, c, in)
 		return nil, o, err

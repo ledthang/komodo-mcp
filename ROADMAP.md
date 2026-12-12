@@ -37,3 +37,7 @@ No privileged fallback, arbitrary Core RPC, interactive terminal, destructive bu
 Live two-identity permission isolation testing is deferred by the maintainer; automated isolation tests remain required. This is an accepted validation gap, not a verified security property. Version metadata is sourced from VERSION. The published amd64 digest is scanned before promotion; native arm64 runtime and scan acceptance remain open. Formal immutable release tags are not yet implemented.
 
 Versioned publishing: CI creates a release and versioned image tag only after published-image verification, without intentionally moving existing version tags. Registry tag immutability itself is not enforced by GHCR; use the published digest as the immutable identifier. Partial publication requires manual reconciliation.
+
+## v0.3 maintenance work
+
+Implemented bounded digest-only metadata caches, explicit batch-deadline outcomes, and read-only image-ID/Docker-health verification. Application readiness remains external; manifest pinning must be performed in the deployment source of truth, not by arbitrary Compose mutation. No private registry credentials or arbitrary network health probes added. Live permission matrix remains waived.

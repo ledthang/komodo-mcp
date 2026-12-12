@@ -58,7 +58,20 @@ func versionChange(old, next string) string {
 }
 
 func (c registryClient) configVersion(ctx context.Context, ref imageRef, in registryInput, digest string) (versionEvidence, error) {
-	return retryRegistry(ctx, func() (versionEvidence, error) { return c.configVersionOnce(ctx, ref, in, digest) })
+	if !c.allowed[ref.host] && !c.allowed["*"] {
+		return versionEvidence{}, errors.New("registry not on allowlist")
+	}
+	key := versionCacheKey{ref.host, ref.path, digest, in.OS, in.Architecture, in.Variant}
+	if sha256Digest.MatchString(digest) {
+		if value, ok := immutableVersions.get(key); ok {
+			return value, nil
+		}
+	}
+	value, err := retryRegistry(ctx, func() (versionEvidence, error) { return c.configVersionOnce(ctx, ref, in, digest) })
+	if err == nil && sha256Digest.MatchString(digest) {
+		immutableVersions.put(key, value)
+	}
+	return value, err
 }
 
 func (c registryClient) configVersionOnce(ctx context.Context, ref imageRef, in registryInput, digest string) (versionEvidence, error) {
@@ -114,7 +127,11 @@ func (c registryClient) configVersionOnce(ctx context.Context, ref imageRef, in 
 	if json.Unmarshal(b, &data) != nil || data.OS != in.OS || data.Architecture != in.Architecture || (in.Variant != "" && data.Variant != in.Variant) {
 		return versionEvidence{}, errors.New("image config platform mismatch")
 	}
-	return resolveVersion(ref, data.Config.Labels, data.Config.Env)
+	evidence, err := resolveVersion(ref, data.Config.Labels, data.Config.Env)
+	if err == nil {
+		evidence.ImageID = m.config
+	}
+	return evidence, err
 }
 
 func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef, in registryInput, old, next string, out object) {
@@ -132,6 +149,8 @@ func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef
 		out["version_reason"] = err.Error()
 		return
 	}
+	out["registry_image_id"] = b.ImageID
+	out["core_recorded_image_id"] = a.ImageID
 	out["registry_version"] = b.Value
 	out["registry_version_field"] = b.Field
 	if a.Field != b.Field {
@@ -144,6 +163,7 @@ func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef
 type versionEvidence struct {
 	Value string
 	Field string
+	ImageID string
 }
 
 var linuxserverVersion = regexp.MustCompile(`^v?([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)-ls[0-9]+$`)

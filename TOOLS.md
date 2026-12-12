@@ -41,3 +41,5 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 - Bounded targets, concurrency, response size, deadlines and pagination. Preserve stable resource IDs and timestamps.
 - No delete, prune, terminal, arbitrary RPC, arbitrary shell, plaintext secret export or user/permission administration in initial scope.
 - Exact Core operation names and permission behavior must be verified before graduating each planned tool.
+
+`maintenance_verify` compares an explicitly approved OCI config digest against Docker's running image ID and reports Docker health, never application readiness. Registry checks expose config IDs when supported version evidence is verified. Pin the manifest digest in the deployment source of truth before deploying for strict integrity. Registry caches are bounded, anonymous, digest-only and TTL-limited; mutable tags and Core authorization are always checked fresh.
