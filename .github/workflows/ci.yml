@@ -65,7 +65,7 @@ jobs:
     concurrency:
       group: publish-komodo-mcp
     permissions:
-      contents: read
+      contents: write
       packages: write
     env:
       IMAGE: ghcr.io/ledthang/komodo-mcp
@@ -115,6 +115,32 @@ jobs:
           if [ "$head" = "$GITHUB_SHA" ]; then
             docker buildx imagetools create --tag "$IMAGE:latest" "$PUBLISHED_REF"
           fi
+      - name: Publish versioned release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          version="$(cat VERSION)"
+          printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+
+        if: always()
+        run: docker logout ghcr.io
+
+          tag="v$version"
+          head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f 1)"
+          test "$head" = "$GITHUB_SHA" || exit 0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; not moving version tag"
+            exit 0
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Existing source tag requires manual review"; exit 1
+          fi
+          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+            echo "Existing image version requires manual review"; exit 1
+          fi
+          docker buildx imagetools create --tag "$IMAGE:$tag" "$PUBLISHED_REF"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --notes "Verified multi-platform image: $PUBLISHED_REF. See ROADMAP.md for acceptance gaps."
       - name: Log out of registry
         if: always()
         run: docker logout ghcr.io

@@ -3,3 +3,5 @@
 !go.sum
 !*.go
 !Dockerfile
+
+!VERSION

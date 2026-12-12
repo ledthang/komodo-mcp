@@ -35,3 +35,5 @@ No privileged fallback, arbitrary Core RPC, interactive terminal, destructive bu
 ### Acceptance decision
 
 Live two-identity permission isolation testing is deferred by the maintainer; automated isolation tests remain required. This is an accepted validation gap, not a verified security property. Version metadata is sourced from VERSION. The published amd64 digest is scanned before promotion; native arm64 runtime and scan acceptance remain open. Formal immutable release tags are not yet implemented.
+
+Versioned publishing: CI creates a release and versioned image tag only after published-image verification, without intentionally moving existing version tags. Registry tag immutability itself is not enforced by GHCR; use the published digest as the immutable identifier. Partial publication requires manual reconciliation.
