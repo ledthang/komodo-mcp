@@ -84,3 +84,7 @@ For support, [open an issue](https://github.com/ledthang/komodo-mcp/issues) with
 Selective stack actions and pulls accept optional `services` (1–20 exact Compose names). Omit for whole-stack operations. Do not use selective deploy on Swarm stacks: Core ignores that filter. Compose dependencies and Core deployment configuration may still affect other services; review before execution. Registry batches accept up to 16 targets with bounded concurrency and partial results. Digest evidence alone does not prove a minor or patch version.
 
 OCI config blob redirects only: at most three HTTPS hops on port 443, public-IP-only DNS-validated transport, no forwarded registry authorization, and final SHA256 verification. Manifest and token requests still reject redirects. Version labels are publisher metadata, not proof of application compatibility.
+
+## Build version
+
+`VERSION` supplies the container's MCP implementation version and published OCI version label. Commit-specific image tags and revision labels identify the precise source. A version label alone is not an immutable release; pin a digest for reproducible deployment.

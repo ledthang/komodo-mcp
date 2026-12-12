@@ -81,6 +81,7 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --name komodo-publisher --driver docker-container --use
           docker buildx build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.version=$(cat VERSION)" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.description=MCP server for Komodo Core" \
@@ -102,6 +103,11 @@ jobs:
           trap 'docker rm -f "$name" >/dev/null' EXIT
           addr="$(docker port "$name" 8080/tcp)"
           curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
+      - name: Scan exact published image digest
+        run: |
+          set -eu
+          docker save "$PUBLISHED_REF" -o "$RUNNER_TEMP/published-image.tar"
+          docker run --rm -v "$RUNNER_TEMP:/scan" aquasec/trivy:0.69.3 image --input /scan/published-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
       - name: Promote verified image to latest
         run: |
           set -eu

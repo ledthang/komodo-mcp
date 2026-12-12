@@ -200,8 +200,10 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
+var buildVersion = "0.2.0-dev"
+
 func server(c core) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: "0.1.0-dev"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: buildVersion}, nil)
 	readTool(s, "inventory", "Read independent caller-visible server, stack and deployment pages. Zero-based page; limit 1-50; default 25.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, report, error) {
 		limit, err := validatePage(in)
 		if err != nil {

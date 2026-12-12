@@ -31,3 +31,7 @@ No privileged fallback, arbitrary Core RPC, interactive terminal, destructive bu
 - Registry retries are bounded and read-only; rate limits and integrity failures are not retried.
 - Remaining P1: live two-identity permission matrix; digest-pinned deployment via the deployment source of truth (tag checks alone cannot eliminate TOCTOU); application-specific readiness and rollback verification. Do not infer compatibility from version labels.
 - Remaining P2: private registry authorization model, direct old-adapter A/B benchmark, release versioning, exact published-digest security scans, native arm64 acceptance.
+
+### Acceptance decision
+
+Live two-identity permission isolation testing is deferred by the maintainer; automated isolation tests remain required. This is an accepted validation gap, not a verified security property. Version metadata is sourced from VERSION. The published amd64 digest is scanned before promotion; native arm64 runtime and scan acceptance remain open. Formal immutable release tags are not yet implemented.
