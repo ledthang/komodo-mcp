@@ -80,3 +80,5 @@ Before switching clients, use the [canary checklist](DEPLOY-CHECKLIST.md) to tes
 Upstream references: [Core 2.3.4 read API](https://github.com/moghtech/komodo/tree/v2.3.4/client/core/rs/src/api/read) and [Komodo permissions](https://komo.do/docs/configuration/permissioning).
 
 For support, [open an issue](https://github.com/ledthang/komodo-mcp/issues) with sanitized details. For vulnerability reports, see [Security](SECURITY.md).
+
+Selective stack actions and pulls accept optional `services` (1–20 exact Compose names). Omit for whole-stack operations. Do not use selective deploy on Swarm stacks: Core ignores that filter. Compose dependencies and Core deployment configuration may still affect other services; review before execution. Registry batches accept up to 16 targets with bounded concurrency and partial results. Digest evidence alone does not prove a minor or patch version.

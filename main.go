@@ -197,6 +197,7 @@ type servicesInput struct {
 type actionInput struct {
 	Stack  string `json:"stack"`
 	Action string `json:"action"`
+	Services []string `json:"services,omitempty"`
 }
 
 func server(c core) *mcp.Server {
@@ -239,13 +240,17 @@ func server(c core) *mcp.Server {
 	addExtraTools(s, c)
 	addRegistryTool(s, c)
 	if c.writes {
-		mcp.AddTool(s, &mcp.Tool{Name: "stack_action", Description: "Execute one explicit stack start, stop, restart or deploy. May interrupt service; Core enforces Execute. Returns submission status, not verified completion.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in actionInput) (*mcp.CallToolResult, object, error) {
+		mcp.AddTool(s, &mcp.Tool{Name: "stack_action", Description: "Execute one explicit stack start, stop, restart or deploy; optional exact Compose services. May interrupt service; Core enforces Execute. Returns submission status, not verified completion.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in actionInput) (*mcp.CallToolResult, object, error) {
 			actions := map[string]string{"start": "StartStack", "stop": "StopStack", "restart": "RestartStack", "deploy": "DeployStack"}
 			op, ok := actions[in.Action]
 			if !ok || !validTarget(in.Stack) {
 				return nil, nil, errors.New("invalid action or stack")
 			}
-			out, err := executeSingle(ctx, c, op, object{"stack": in.Stack})
+			params, err := stackServiceParams(in.Stack, in.Services)
+			if err != nil {
+				return nil, nil, err
+			}
+			out, err := executeSingle(ctx, c, op, params)
 			return nil, out, err
 		})
 	}

@@ -158,7 +158,7 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
 		return "", deny
 	}
-	if u.Host != host && !(host == "registry-1.docker.io" && u.Host == "auth.docker.io") {
+	if u.Host != host && !((host == "registry-1.docker.io" || host == "docker.n8n.io") && u.Host == "auth.docker.io") {
 		return "", deny
 	}
 	q := url.Values{"scope": []string{"repository:" + path + ":pull"}}
@@ -288,9 +288,9 @@ func addRegistryTool(s *mcp.Server, c core) {
 		o, err := registryCheckOne(ctx, c, registry, in)
 		return nil, o, err
 	})
-	readTool(s, "image_registry_check_batch", "Check 1-8 exact readable stack services against allowlisted registries; independent results; no pulls.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryBatchInput) (*mcp.CallToolResult, report, error) {
-		if len(in.Targets) < 1 || len(in.Targets) > 8 {
-			return nil, report{}, errors.New("provide 1-8 registry targets")
+	readTool(s, "image_registry_check_batch", "Check 1-16 exact readable stack services against allowlisted registries; independent results; no pulls.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryBatchInput) (*mcp.CallToolResult, report, error) {
+		if len(in.Targets) < 1 || len(in.Targets) > 16 {
+			return nil, report{}, errors.New("provide 1-16 registry targets")
 		}
 		keys := make([]string, 0, len(in.Targets))
 		targets := map[string]registryInput{}

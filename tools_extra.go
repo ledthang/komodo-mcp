@@ -12,6 +12,10 @@ import (
 type exactTarget struct {
 	Target string `json:"target"`
 }
+type stackPullInput struct {
+	Target string `json:"target"`
+	Services []string `json:"services,omitempty"`
+}
 type lifecycleInput struct {
 	Target string `json:"target"`
 	Action string `json:"action"`
@@ -183,11 +187,12 @@ func addExtraTools(s *mcp.Server, c core) {
 		o, err := executeSingle(ctx, c, op, object{"deployment": in.Target})
 		return nil, o, err
 	})
-	mutateTool(s, "stack_pull", "Explicitly pull images for one stack. Never used by inventory or image updates.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Target) {
-			return nil, nil, errors.New("invalid stack")
+	mutateTool(s, "stack_pull", "Explicitly pull images for one stack, optionally exact Compose services. Never used by inventory or image updates.", func(ctx context.Context, _ *mcp.CallToolRequest, in stackPullInput) (*mcp.CallToolResult, object, error) {
+		params, err := stackServiceParams(in.Target, in.Services)
+		if err != nil {
+			return nil, nil, err
 		}
-		o, err := executeSingle(ctx, c, "PullStack", object{"stack": in.Target})
+		o, err := executeSingle(ctx, c, "PullStack", params)
 		return nil, o, err
 	})
 	mutateTool(s, "job_action", "Run one existing Core build or pull one existing repo. Core authorizes; this does not accept scripts or arbitrary parameters.", func(ctx context.Context, _ *mcp.CallToolRequest, in jobInput) (*mcp.CallToolResult, object, error) {

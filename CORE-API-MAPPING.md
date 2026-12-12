@@ -39,7 +39,7 @@ All Core RPCs below use `POST /read`.
 | `resource_catalog` | `ListBuilds`, `ListRepos`, `ListProcedures`, `ListActions` or `ListSchedules` | One resource kind per call; paginated. |
 | `capabilities` | `GetVersion` | One Core call for version; adapter limits are local. |
 
-Batch variants: `container_inspect_batch` (1–12), `server_metrics_batch` (1–12), and opt-in `image_registry_check_batch` (1–8) reuse the same per-target RPCs and caller credentials, with partial results and bounded concurrency. Registry uncertainty remains an explicit unknown, not a positive update result.
+Batch variants: `container_inspect_batch` (1–12), `server_metrics_batch` (1–12), and opt-in `image_registry_check_batch` (1–16) reuse the same per-target RPCs and caller credentials, with partial results and bounded concurrency. Registry uncertainty remains an explicit unknown, not a positive update result.
 
 ## Mutation tools
 
@@ -47,9 +47,9 @@ All mutations require `KOMODO_ENABLE_WRITES=true` and a Core identity authorized
 
 | MCP tool | Core route | Core RPC | Scope |
 |---|---|---|---|
-| `stack_action` | `/execute` | `StartStack`, `StopStack`, `RestartStack`, `DeployStack` | One stack. |
+| `stack_action` | `/execute` | `StartStack`, `StopStack`, `RestartStack`, `DeployStack` | One stack; optional exact Compose services (not Swarm). |
 | `deployment_action` | `/execute` | `StartDeployment`, `StopDeployment`, `RestartDeployment`, `Deploy` | One deployment. |
-| `stack_pull` | `/execute` | `PullStack` | Explicit image pull for one stack; not used by audit tools. |
+| `stack_pull` | `/execute` | `PullStack` | Explicit image pull for one stack, optionally exact services; not used by audit tools. |
 | `job_action` | `/execute` | `RunBuild` or `PullRepo` | One existing build or repo, not arbitrary scripts. |
 | `resource_config_update` | `/write` | `UpdateStack` or `UpdateDeployment` | One resource; only send_alerts and poll_for_updates; no redeploy. |
 | `resource_create` | `/write` | `CreateStack` or `CreateDeployment` | One unassigned resource record; does not deploy. |

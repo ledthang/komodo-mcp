@@ -30,7 +30,7 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 
 | container_inspect_batch | Candidate | P1 | Inspect per target | 1–12 exact targets, partial results |
 | server_metrics_batch | Candidate | P1 | Read per server | 1–12 servers, partial results |
-| image_registry_check_batch | Candidate (opt-in) | P1 | Read per stack | 1–8 exact service/platform checks, no pulls |
+| image_registry_check_batch | Candidate (opt-in) | P1 | Read per stack | 1–16 exact service/platform checks, no pulls |
 
 ## Contracts
 
