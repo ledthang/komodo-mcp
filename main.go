@@ -113,27 +113,37 @@ func pick(in object, keys ...string) object {
 	}
 	return out
 }
-func services(v any) []object {
+func services(v any) ([]object, error) {
 	out := []object{}
-	rows, _ := v.([]any)
+	rows, ok := v.([]any)
+	if !ok || rows == nil {
+		return nil, errors.New("invalid Core services")
+	}
 	for _, row := range rows {
-		if x, ok := row.(map[string]any); ok {
+		if x, ok := row.(map[string]any); ok && validService(x) {
 			p := compactService(x)
 			p["update_available"] = nil
 			if b, ok := x["update_available"].(bool); ok {
 				p["update_available"] = b
 			}
 			out = append(out, p)
+		} else {
+			return nil, errors.New("invalid Core service row")
 		}
 	}
-	return out
+	return out, nil
 }
 func compact(x object) object {
 	p := pick(x, "name", "id", "_id", "tags")
 	if info, ok := x["info"].(map[string]any); ok {
 		q := pick(info, "state", "status", "server_id", "server_name", "image", "latest_image", "version", "region", "update_available", "project_missing")
 		if v, ok := info["services"]; ok {
-			q["services"] = services(v)
+			rows, err := services(v)
+			if err != nil {
+				q["services_error"] = err.Error()
+			} else {
+				q["services"] = rows
+			}
 		}
 		p["info"] = q
 	}
@@ -156,6 +166,19 @@ func batch(ctx context.Context, targets []string, f func(context.Context, string
 		}(i, t)
 	}
 	wg.Wait()
+	remaining := 512 * 1024
+	for i := range r.Results {
+		x := &r.Results[i]
+		if x.Data != nil {
+			encoded, err := json.Marshal(x.Data)
+			if err != nil || len(encoded) > remaining {
+				x.Data = nil
+				x.Error = "batch output budget exceeded; retry with fewer targets"
+			} else {
+				remaining -= len(encoded)
+			}
+		}
+	}
 	for _, x := range r.Results {
 		if x.Error != "" {
 			r.Complete = false
@@ -209,7 +232,7 @@ func server(c core) *mcp.Server {
 			if len(rows) > 50 {
 				return nil, errors.New("too many services; use paged container_inventory")
 			}
-			return services(rows), nil
+			return services(rows)
 		}), nil
 	})
 	addAuditTools(s, c)

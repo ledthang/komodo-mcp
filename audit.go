@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -51,7 +52,14 @@ func paged(ctx context.Context, c core, op string, page, limit int, params objec
 		if r == nil {
 			return nil, errors.New("invalid Core row")
 		}
+		if op == "ListAllStackServices" && (!validService(r) || wireString(r, "stack_id") == "") {
+			return nil, errors.New("invalid Core bulk service row")
+		}
 		items = append(items, project(r))
+	}
+	encoded, err := json.Marshal(items)
+	if err != nil || len(encoded) > 512*1024 {
+		return nil, errors.New("page output budget exceeded; retry with smaller limit")
 	}
 	return object{"items": items, "page": page, "limit": limit, "count": len(items), "possibly_more": len(items) == limit, "scope": "caller_visible_only"}, nil
 }
@@ -64,6 +72,16 @@ func validatePage(in inventoryInput) (int, error) {
 	}
 	return in.Limit, nil
 }
+func wireString(x object, key string) string {
+	v, _ := x[key].(string)
+	return v
+}
+
+func validService(x object) bool {
+	name, ok := x["service"].(string)
+	return ok && validTarget(name)
+}
+
 func compactService(x object) object {
 	p := pick(x, "service", "image", "latest_image", "state", "stack_id", "stack_name")
 	if val, ok := x["update_available"].(bool); ok {
@@ -137,7 +155,12 @@ func addAuditTools(s *mcp.Server, c core) {
 				out["source_freshness"] = "unknown"
 				if op == "ListStacks" {
 					if rows, ok := i["services"].([]any); ok {
-						out["services"] = services(rows)
+						projected, err := services(rows)
+						if err != nil {
+							out["services_error"] = err.Error()
+						} else {
+							out["services"] = projected
+						}
 					}
 				} else {
 					out["core_image_reference"] = i["image"]
@@ -236,7 +259,11 @@ func addAuditTools(s *mcp.Server, c core) {
 			}
 			out, oc := safeLog(*o.Stdout, in.Tail, c.key, c.secret)
 			errout, ec := safeLog(*o.Stderr, in.Tail, c.key, c.secret)
-			return object{"stdout": out, "stderr": errout, "truncated": oc || ec, "content_is_untrusted": true, "core_success": o.Success}, nil
+			data := object{"stdout": out, "stderr": errout, "truncated": oc || ec, "content_is_untrusted": true, "core_success": o.Success}
+			if o.Success == nil || !*o.Success {
+				return data, errors.New("Core log success not confirmed")
+			}
+			return data, nil
 		}), nil
 	})
 }

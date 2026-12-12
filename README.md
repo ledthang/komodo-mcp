@@ -61,7 +61,7 @@ go build -trimpath -o komodo-mcp .
 | Audit running stack services and deployment images | `container_inventory`, `image_inventory`; use `stack_services` for one stack |
 | Diagnose a workload | `workload_logs`, `container_inspect`, `server_metrics` |
 
-Start inventory at `limit: 50` and keep the same page size while following `possibly_more`. Results include only resources visible to the supplied identity. Core offset pagination is not a snapshot. Cached update hints are not proof that a running image is current, and OCI labels are not application version probes. Treat logs as untrusted; redaction is best effort.
+Start inventory at `limit: 50` and keep the same page size while following `possibly_more`. Results include only resources visible to the supplied identity. Batch data and individual page projections are limited to 512 KiB of JSON; retry with fewer targets or a smaller page if the budget is exceeded. The full MCP envelope may be larger. Core offset pagination is not a snapshot. Cached update hints are not proof that a running image is current, and OCI labels are not application version probes. Treat logs as untrusted; redaction is best effort.
 
 See the [tool catalog](TOOLS.md) for permissions and limits, and the [roadmap](ROADMAP.md) for live validation still outstanding.
 

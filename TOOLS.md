@@ -11,12 +11,12 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | stack_action | Candidate | P1 | Execute on stack | Explicit start/stop/restart/deploy |
 | capabilities | Candidate | P0 | Authenticated caller | Describe supported features and limits; no privileged permission enumeration |
 | resource_get | Candidate | P0 | Read on target | Compact details for named resources |
-| fleet_health | Candidate | P0 | Read per resource | Aggregate health, offline nodes, unhealthy workloads and coverage |
+| fleet_health | Candidate | P0 | Read per resource | Paged health projection; no global aggregate |
 | image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime IDs/references and standalone Core image summaries; OCI evidence via container_inspect |
 | image_registry_check | Candidate (opt-in) | P1 | Read on stack | Anonymous HTTPS manifest evidence for one exact service, with explicit platform and no pulls |
 | image_updates | Candidate | P0 | Read; additional grants only when needed | Cached update hints only; no independent registry lookup |
 | container_inventory | Candidate | P0 | Endpoint-specific server/resource Read | Native bulk stack service state |
-| workload_logs | Candidate | P1 | Logs plus any Core-required base permission | Bounded multi-target logs, filters and per-target errors |
+| workload_logs | Candidate | P1 | Logs plus any Core-required base permission | Bounded multi-target log tails and per-target errors |
 | container_inspect | Candidate | P1 | Inspect plus any Core-required base permission | Allowlisted runtime metadata; no plaintext env |
 | server_metrics | Candidate | P1 | Read on server | CPU, memory, disk and connectivity |
 | update_status | Candidate | P1 | Read on update/resource | Check execution result; distinguish submitted from completed |
