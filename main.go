@@ -195,8 +195,8 @@ type servicesInput struct {
 	Stacks []string `json:"stacks"`
 }
 type actionInput struct {
-	Stack  string `json:"stack"`
-	Action string `json:"action"`
+	Stack    string   `json:"stack"`
+	Action   string   `json:"action"`
 	Services []string `json:"services,omitempty"`
 }
 

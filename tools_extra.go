@@ -13,7 +13,7 @@ type exactTarget struct {
 	Target string `json:"target"`
 }
 type stackPullInput struct {
-	Target string `json:"target"`
+	Target   string   `json:"target"`
 	Services []string `json:"services,omitempty"`
 }
 type lifecycleInput struct {
