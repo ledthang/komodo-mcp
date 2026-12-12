@@ -16,7 +16,7 @@ func verifyMaintenance(ctx context.Context, c core, in maintenanceInput) (object
 	if !sha256Digest.MatchString(in.ExpectedImageID) {
 		return nil, errors.New("expected image config ID must be sha256 digest, not manifest digest")
 	}
-	o, err := inspectOne(ctx, c, logTarget{Kind: in.Kind, Target: in.Target, Service: in.Service})
+	o, err := inspectOne(ctx, c, logTarget{targetInput: targetInput{Kind: in.Kind, Target: in.Target}, Service: in.Service})
 	if err != nil {
 		return nil, err
 	}
