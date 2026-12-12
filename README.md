@@ -31,7 +31,7 @@ Call `inventory` with `{"limit": 5}` to verify that you can read the servers, st
 | `KOMODO_ADDRESS` | Required | Set this to your trusted Core URL; replace the example hostname. |
 | `KOMODO_PORT` | `18080` | Use another port if it is occupied. The host bind stays on loopback. |
 | `KOMODO_IMAGE` | `ghcr.io/ledthang/komodo-mcp:latest` | Pin to `ghcr.io/ledthang/komodo-mcp@sha256:<digest>` from a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml) for a repeatable deploy. |
-| `KOMODO_REGISTRY_HOSTS` | Empty | Leave off unless you need anonymous registry manifest checks on trusted hosts. |
+| `KOMODO_REGISTRY_HOSTS` | Empty | Empty disables checks; comma-separated trusted hosts or `*` for public HTTPS registries. |
 
 Keep Core credentials out of the Compose file and `.env`. For clients on another machine, use a TLS reverse proxy that forwards each caller's headers unchanged; follow the [deployment checklist](DEPLOY-CHECKLIST.md).
 
@@ -50,7 +50,7 @@ go build -trimpath -o komodo-mcp .
 
 - **stdio (default):** point your MCP client at the binary. Set `KOMODO_ADDRESS`, `KOMODO_API_KEY` and `KOMODO_API_SECRET` in the process environment. One process uses one Core identity.
 - **Streamable HTTP:** set `KOMODO_ADDRESS` and `KOMODO_LISTEN=127.0.0.1:8080`. HTTP is stateless, rejects browser `Origin` headers and has no process-wide credential fallback. The client supplies both headers on every request. Do not log or cache authenticated traffic.
-- **Optional registry checks:** set `KOMODO_REGISTRY_HOSTS=docker.io,ghcr.io` (or your own trusted allowlist). `image_registry_check` reads the named service from Core and checks the requested platform over anonymous HTTPS. It does not forward Core credentials, use registry logins or pull images. Inconclusive evidence stays unknown.
+- **Optional registry checks:** set `KOMODO_REGISTRY_HOSTS=*` for public HTTPS registries, or specify trusted hosts explicitly. Wildcard mode resolves DNS once per connection, rejects non-public or mixed address answers, dials validated IP literals on port 443, and bypasses environment proxies. Explicit hosts (including private hosts or custom ports) are operator-trusted exceptions; combine them with the wildcard if needed. TLS hostname verification and same-host token realm restrictions remain enabled. Public destinations can still be routed internally by unusual network configurations; enforce egress policy as defense in depth. `image_registry_check` reads the named service from Core and checks the requested platform over anonymous HTTPS. It does not forward Core credentials, use registry logins or pull images. Inconclusive evidence stays unknown.
 - **Optional mutations:** set `KOMODO_ENABLE_WRITES=true` to expose single-target operations. Core still enforces the caller's permissions. Use a separate instance and scoped keys if you only need writes occasionally.
 
 ## Common workflows

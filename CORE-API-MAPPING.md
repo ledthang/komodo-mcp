@@ -29,7 +29,7 @@ All Core RPCs below use `POST /read`.
 | `stack_services` | `ListStackServices` | Adapter fan-out for 1–20 named stacks; one Core RPC per stack. |
 | `image_inventory` | `ListAllStackServices` (stack), `ListDeployments` (deployment) | One Core call per page. Standalone deployments use a Core image summary, not runtime inspection. |
 | `image_updates` | `ListStacks` + `ListDeployments` | Two Core calls per page. Reads cached hints only; no registry lookup or pull. |
-| `image_registry_check` | `ListStackServices`, then HTTPS registry metadata | Optional, one exact readable stack service and platform. Anonymous requests to allowlisted registries; no Core credentials or image pulls. |
+| `image_registry_check` | `ListStackServices`, then HTTPS registry metadata | Optional, one exact readable stack service and platform. Anonymous requests to configured public or explicitly trusted registries; no Core credentials or image pulls. |
 | `workload_logs` | `GetStackLog` or `GetDeploymentLog` | Adapter fan-out for 1–4 targets, one RPC per target, tail 1–100. A stack target selects one service. |
 | `container_inspect` | `InspectStackContainer` or `InspectDeploymentContainer` | One exact target. Results are allowlisted, not raw Docker inspect data. |
 | `resource_get` | `GetServer`, `GetStack` or `GetDeployment` | One resource; compact projection. |

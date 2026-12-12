@@ -78,13 +78,13 @@ func newRegistryClient(value string) (registryClient, error) {
 	if strings.TrimSpace(value) != "" {
 		for _, host := range strings.Split(value, ",") {
 			host = strings.TrimSpace(host)
-			if !registryHost.MatchString(host) || len(host) > 253 {
+			if host != "*" && (!registryHost.MatchString(host) || len(host) > 253) {
 				return registryClient{}, errors.New("invalid KOMODO_REGISTRY_HOSTS")
 			}
 			allowed[host] = true
 		}
 	}
-	return registryClient{allowed: allowed, http: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return registryClient{allowed: allowed, http: &http.Client{Transport: registryTransport(allowed), Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func manifestMedia(s string) bool {
 	switch s {
@@ -191,7 +191,7 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	return tok, nil
 }
 func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, error) {
-	if !c.allowed[ref.host] {
+	if !c.allowed[ref.host] && !c.allowed["*"] {
 		return manifest{}, errors.New("registry not on allowlist")
 	}
 	host := ref.host
