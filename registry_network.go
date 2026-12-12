@@ -60,6 +60,9 @@ func registryTransport(allowed map[string]bool) *http.Transport {
 			if allowed["docker.n8n.io"] && port == "443" && host == "auth.docker.io" {
 				explicit = true
 			}
+			if allowed["lscr.io"] && port == "443" && host == "ghcr.io" {
+				explicit = true
+			}
 			if explicit {
 				return dialer.DialContext(ctx, network, address)
 			}

@@ -41,6 +41,7 @@ type manifest struct {
 	mediaType string
 	digest    string
 	children  []descriptor
+	config    string
 }
 type descriptor struct {
 	Digest    string `json:"digest"`
@@ -158,7 +159,7 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
 		return "", deny
 	}
-	if u.Host != host && !((host == "registry-1.docker.io" || host == "docker.n8n.io") && u.Host == "auth.docker.io") {
+	if !registryRealmAllowed(host, u.Host) {
 		return "", deny
 	}
 	q := url.Values{"scope": []string{"repository:" + path + ":pull"}}
@@ -229,6 +230,7 @@ func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, erro
 		SchemaVersion int          `json:"schemaVersion"`
 		MediaType     string       `json:"mediaType"`
 		Manifests     []descriptor `json:"manifests"`
+		Config        descriptor   `json:"config"`
 	}
 	if json.Unmarshal(b, &payload) != nil || payload.SchemaVersion != 2 {
 		return manifest{}, errors.New("unsupported registry manifest")
@@ -239,7 +241,7 @@ func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, erro
 	if !indexMedia(payload.MediaType) && !manifestMedia(payload.MediaType) {
 		return manifest{}, errors.New("unsupported registry manifest media type")
 	}
-	return manifest{mediaType: payload.MediaType, digest: actual, children: payload.Manifests}, nil
+	return manifest{mediaType: payload.MediaType, digest: actual, children: payload.Manifests, config: payload.Config.Digest}, nil
 }
 func (m manifest) platform(in registryInput) (string, error) {
 	if !indexMedia(m.mediaType) {
@@ -394,6 +396,8 @@ func registryCheckOne(ctx context.Context, c core, registry registryClient, in r
 	out["status"] = "different_content"
 	if oldPlatform == platform {
 		out["status"] = "same_content"
+	} else {
+		registryVersionEvidence(ctx, registry, ref, in, oldPlatform, platform, out)
 	}
 	return out, nil
 }
