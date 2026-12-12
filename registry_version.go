@@ -19,28 +19,7 @@ func registryRealmAllowed(host, realm string) bool {
 		(host == "lscr.io" && realm == "ghcr.io")
 }
 
-var stableVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?package main
-
-import (
-	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
-)
-
-func registryRealmAllowed(host, realm string) bool {
-	return host == realm ||
-		((host == "registry-1.docker.io" || host == "docker.n8n.io") && realm == "auth.docker.io") ||
-		(host == "lscr.io" && realm == "ghcr.io")
-}
-
-var stableVersion = regexp.MustCompile()
+var stableVersion = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?$`)
 
 func versionParts(s string) ([4]uint64, bool) {
 	var out [4]uint64
