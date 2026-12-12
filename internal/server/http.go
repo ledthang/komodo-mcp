@@ -1,8 +1,8 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/core"
 	"github.com/ledthang/komodo-mcp/internal/config"
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
 )

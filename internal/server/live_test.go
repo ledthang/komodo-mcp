@@ -1,10 +1,10 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/config"
-	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"encoding/json"
+	"github.com/ledthang/komodo-mcp/internal/config"
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"net/url"
 	"os"
 	"sort"

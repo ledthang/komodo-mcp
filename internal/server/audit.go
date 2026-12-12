@@ -1,11 +1,11 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"

@@ -1,10 +1,10 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"github.com/ledthang/komodo-mcp/internal/registry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

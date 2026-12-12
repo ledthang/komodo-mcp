@@ -16,9 +16,9 @@ type Settings struct {
 
 func Load(getenv func(string) string) (Settings, error) {
 	s := Settings{
-		Address: strings.TrimRight(getenv("KOMODO_ADDRESS"), "/"),
-		Listen: getenv("KOMODO_LISTEN"),
-		Writes: getenv("KOMODO_ENABLE_WRITES") == "true",
+		Address:      strings.TrimRight(getenv("KOMODO_ADDRESS"), "/"),
+		Listen:       getenv("KOMODO_LISTEN"),
+		Writes:       getenv("KOMODO_ENABLE_WRITES") == "true",
 		RegistryPath: getenv("KOMODO_REGISTRY_CONFIG"),
 	}
 	u, err := url.Parse(s.Address)
