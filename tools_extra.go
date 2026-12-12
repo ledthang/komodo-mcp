@@ -96,54 +96,37 @@ func inspectView(o object) object {
 	return p
 }
 func addExtraTools(s *mcp.Server, c core) {
-	readTool(s, "container_inspect", "Inspect one deployment container or one exact stack service. Returns an allowlist, never raw env, labels, commands or mounts.", func(ctx context.Context, _ *mcp.CallToolRequest, in logTarget) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Target) {
-			return nil, nil, errors.New("invalid target")
-		}
-		var op string
-		var params object
-		switch {
-		case in.Kind == "stack" && validTarget(in.Service):
-			op = "InspectStackContainer"
-			params = object{"stack": in.Target, "service": in.Service}
-		case in.Kind == "deployment" && in.Service == "":
-			op = "InspectDeploymentContainer"
-			params = object{"deployment": in.Target}
-		default:
-			return nil, nil, errors.New("provide a deployment or stack with service")
-		}
-		var o object
-		if err := c.call(ctx, "/read/"+op, params, &o); err != nil {
-			return nil, nil, err
-		}
-		if id, _ := o["Id"].(string); id == "" {
-			return nil, nil, errors.New("Core did not return a container ID")
-		}
-		return nil, inspectView(o), nil
+	readTool(s, "container_inspect", "Inspect one deployment or exact stack service; allowlisted fields only.", func(ctx context.Context, _ *mcp.CallToolRequest, in logTarget) (*mcp.CallToolResult, object, error) {
+		o, err := inspectOne(ctx, c, in)
+		return nil, o, err
 	})
-	readTool(s, "server_metrics", "Read cached system metrics for one server; includes Core sample timestamp when available.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Target) {
-			return nil, nil, errors.New("invalid server")
+	readTool(s, "server_metrics", "Read cached metrics for one server.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
+		o, err := metricsOne(ctx, c, in)
+		return nil, o, err
+	})
+	readTool(s, "container_inspect_batch", "Inspect 1-12 exact targets; independent Core Inspect permissions; partial results.", func(ctx context.Context, _ *mcp.CallToolRequest, in inspectBatchInput) (*mcp.CallToolResult, report, error) {
+		keys, targets, err := indexInspectTargets(in.Targets)
+		if err != nil {
+			return nil, report{}, err
 		}
-		var o object
-		if err := c.call(ctx, "/read/GetSystemStats", object{"server": in.Target}, &o); err != nil {
-			return nil, nil, err
+		return nil, batch(ctx, keys, func(ctx context.Context, key string) (any, error) {
+			return inspectOne(ctx, c, targets[key])
+		}), nil
+	})
+	readTool(s, "server_metrics_batch", "Read cached metrics for 1-12 named servers; independent Core Read permissions.", func(ctx context.Context, _ *mcp.CallToolRequest, in metricsBatchInput) (*mcp.CallToolResult, report, error) {
+		if len(in.Servers) < 1 || len(in.Servers) > 12 {
+			return nil, report{}, errors.New("provide 1-12 servers")
 		}
-		if o == nil {
-			return nil, nil, errors.New("no Core stats")
-		}
-		p := pick(o, "cpu_perc", "mem_used_gb", "mem_total_gb", "swap_total_gb", "swap_used_gb", "refresh_ts", "refresh_list_ts", "polling_rate")
-		if rows, ok := o["disks"].([]any); ok {
-			disks := make([]object, 0, min(32, len(rows)))
-			for _, r := range rows[:min(32, len(rows))] {
-				if d, ok := r.(map[string]any); ok {
-					disks = append(disks, pick(d, "mount", "file_system", "used_gb", "total_gb"))
-				}
+		seen := map[string]bool{}
+		for _, target := range in.Servers {
+			if !validTarget(target) || seen[target] {
+				return nil, report{}, errors.New("invalid or duplicate server")
 			}
-			p["disks"] = disks
-			p["disks_truncated"] = len(rows) > 32
+			seen[target] = true
 		}
-		return nil, p, nil
+		return nil, batch(ctx, in.Servers, func(ctx context.Context, target string) (any, error) {
+			return metricsOne(ctx, c, exactTarget{Target: target})
+		}), nil
 	})
 	readTool(s, "update_status", "Read one Core update by ID without logs or configuration.", func(ctx context.Context, _ *mcp.CallToolRequest, in exactTarget) (*mcp.CallToolResult, object, error) {
 		if !validTarget(in.Target) {
@@ -251,4 +234,82 @@ func (c core) writeResource(ctx context.Context, op string, params object) (obje
 		return nil, errors.New("write not confirmed: Core omitted resource ID")
 	}
 	return object{"status": "accepted", "id": wireID(o), "name": o["name"]}, nil
+}
+
+type inspectBatchInput struct {
+	Targets []logTarget `json:"targets"`
+}
+type metricsBatchInput struct {
+	Servers []string `json:"servers"`
+}
+
+func indexInspectTargets(in []logTarget) ([]string, map[string]logTarget, error) {
+	if len(in) < 1 || len(in) > 12 {
+		return nil, nil, errors.New("provide 1-12 targets")
+	}
+	keys := make([]string, 0, len(in))
+	targets := map[string]logTarget{}
+	for _, t := range in {
+		if !validTarget(t.Target) || !(t.Kind == "deployment" && t.Service == "" || t.Kind == "stack" && validTarget(t.Service)) {
+			return nil, nil, errors.New("invalid inspect target")
+		}
+		key := fmt.Sprintf("%s:%q:%q", t.Kind, t.Target, t.Service)
+		if _, ok := targets[key]; ok {
+			return nil, nil, errors.New("duplicate inspect target")
+		}
+		keys = append(keys, key)
+		targets[key] = t
+	}
+	return keys, targets, nil
+}
+
+func inspectOne(ctx context.Context, c core, in logTarget) (object, error) {
+	if !validTarget(in.Target) {
+		return nil, errors.New("invalid target")
+	}
+	var op string
+	var params object
+	switch {
+	case in.Kind == "stack" && validTarget(in.Service):
+		op = "InspectStackContainer"
+		params = object{"stack": in.Target, "service": in.Service}
+	case in.Kind == "deployment" && in.Service == "":
+		op = "InspectDeploymentContainer"
+		params = object{"deployment": in.Target}
+	default:
+		return nil, errors.New("provide a deployment or stack with service")
+	}
+	var o object
+	if err := c.call(ctx, "/read/"+op, params, &o); err != nil {
+		return nil, err
+	}
+	if id, _ := o["Id"].(string); id == "" {
+		return nil, errors.New("Core did not return a container ID")
+	}
+	return inspectView(o), nil
+}
+
+func metricsOne(ctx context.Context, c core, in exactTarget) (object, error) {
+	if !validTarget(in.Target) {
+		return nil, errors.New("invalid server")
+	}
+	var o object
+	if err := c.call(ctx, "/read/GetSystemStats", object{"server": in.Target}, &o); err != nil {
+		return nil, err
+	}
+	if o == nil {
+		return nil, errors.New("no Core stats")
+	}
+	p := pick(o, "cpu_perc", "mem_used_gb", "mem_total_gb", "swap_total_gb", "swap_used_gb", "refresh_ts", "refresh_list_ts", "polling_rate")
+	if rows, ok := o["disks"].([]any); ok {
+		disks := make([]object, 0, min(32, len(rows)))
+		for _, r := range rows[:min(32, len(rows))] {
+			if d, ok := r.(map[string]any); ok {
+				disks = append(disks, pick(d, "mount", "file_system", "used_gb", "total_gb"))
+			}
+		}
+		p["disks"] = disks
+		p["disks_truncated"] = len(rows) > 32
+	}
+	return p, nil
 }

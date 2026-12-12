@@ -285,87 +285,117 @@ func addRegistryTool(s *mcp.Server, c core) {
 		return
 	}
 	readTool(s, "image_registry_check", "Check one exact readable stack service against an allowlisted registry. Anonymous HTTPS metadata only, no pull or Core key to registry. Platform is explicit.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryInput) (*mcp.CallToolResult, object, error) {
-		if !validTarget(in.Stack) || !validTarget(in.Service) || !platformPart.MatchString(in.OS) || !platformPart.MatchString(in.Architecture) || (in.Variant != "" && !platformPart.MatchString(in.Variant)) {
-			return nil, nil, errors.New("provide an exact stack/service and valid os/architecture")
-		}
-		var rows []object
-		if err := c.call(ctx, "/read/ListStackServices", object{"stack": in.Stack}, &rows); err != nil {
-			return nil, nil, err
-		}
-		var row object
-		for _, r := range rows {
-			if r["service"] == in.Service {
-				if row != nil {
-					return nil, nil, errors.New("ambiguous service; no registry request sent")
-				}
-				row = r
-			}
-		}
-		if row == nil {
-			return nil, nil, errors.New("service not visible; no registry request sent")
-		}
-		raw, _ := row["image"].(string)
-		ref, err := parseImage(raw)
-		if err != nil {
-			return nil, nil, err
-		}
-		out := object{"observed_at": time.Now().UTC(), "source": "anonymous_registry", "image": raw, "status": "unknown", "registry_digest": nil, "platform_digest": nil, "core_recorded_digest": nil}
-		if sha256Digest.MatchString(ref.selector) {
-			out["reason"] = "image is digest-pinned; not a tag update check"
-			return nil, out, nil
-		}
-		// Registry traffic is separate from the Core RPC pool and never carries Core headers.
-		select {
-		case registrySlots <- struct{}{}:
-			defer func() { <-registrySlots }()
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
-		}
-		ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
-		defer cancel()
-		current, err := registry.fetch(ctx, ref)
-		if err != nil {
-			out["reason"] = err.Error()
-			return nil, out, nil
-		}
-		out["registry_digest"] = current.digest
-		out["registry_media_type"] = current.mediaType
-		platform, pErr := current.platform(in)
-		if pErr == nil {
-			out["platform_digest"] = platform
-		}
-		recorded, err := recordedDigest(row, ref)
-		if err != nil {
-			out["reason"] = err.Error()
-			return nil, out, nil
-		}
-		out["core_recorded_digest"] = recorded
-		if recorded == current.digest || (platform != "" && recorded == platform) {
-			out["status"] = "same_content"
-			return nil, out, nil
-		}
-		if pErr != nil {
-			out["reason"] = pErr.Error()
-			return nil, out, nil
-		}
-		ref.selector = recorded
-		old, err := registry.fetch(ctx, ref)
-		if err != nil {
-			out["reason"] = "Core-recorded manifest not comparable: " + err.Error()
-			return nil, out, nil
-		}
-		oldPlatform, err := old.platform(in)
-		if err != nil {
-			out["reason"] = err.Error()
-			return nil, out, nil
-		}
-		out["core_recorded_platform_digest"] = oldPlatform
-		out["status"] = "different_content"
-		if oldPlatform == platform {
-			out["status"] = "same_content"
-		}
-		return nil, out, nil
+		o, err := registryCheckOne(ctx, c, registry, in)
+		return nil, o, err
 	})
+	readTool(s, "image_registry_check_batch", "Check 1-8 exact readable stack services against allowlisted registries; independent results; no pulls.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryBatchInput) (*mcp.CallToolResult, report, error) {
+		if len(in.Targets) < 1 || len(in.Targets) > 8 {
+			return nil, report{}, errors.New("provide 1-8 registry targets")
+		}
+		keys := make([]string, 0, len(in.Targets))
+		targets := map[string]registryInput{}
+		for _, t := range in.Targets {
+			if !validTarget(t.Stack) || !validTarget(t.Service) || !platformPart.MatchString(t.OS) || !platformPart.MatchString(t.Architecture) || (t.Variant != "" && !platformPart.MatchString(t.Variant)) {
+				return nil, report{}, errors.New("invalid registry target")
+			}
+			key := fmt.Sprintf("%q:%q:%q:%q:%q", t.Stack, t.Service, t.OS, t.Architecture, t.Variant)
+			if _, ok := targets[key]; ok {
+				return nil, report{}, errors.New("duplicate registry target")
+			}
+			keys = append(keys, key)
+			targets[key] = t
+		}
+		return nil, batch(ctx, keys, func(ctx context.Context, key string) (any, error) {
+			return registryCheckOne(ctx, c, registry, targets[key])
+		}), nil
+	})
+}
+
+type registryBatchInput struct {
+	Targets []registryInput `json:"targets"`
+}
+
+func registryCheckOne(ctx context.Context, c core, registry registryClient, in registryInput) (object, error) {
+	if !validTarget(in.Stack) || !validTarget(in.Service) || !platformPart.MatchString(in.OS) || !platformPart.MatchString(in.Architecture) || (in.Variant != "" && !platformPart.MatchString(in.Variant)) {
+		return nil, errors.New("provide an exact stack/service and valid os/architecture")
+	}
+	var rows []object
+	if err := c.call(ctx, "/read/ListStackServices", object{"stack": in.Stack}, &rows); err != nil {
+		return nil, err
+	}
+	var row object
+	for _, r := range rows {
+		if r["service"] == in.Service {
+			if row != nil {
+				return nil, errors.New("ambiguous service; no registry request sent")
+			}
+			row = r
+		}
+	}
+	if row == nil {
+		return nil, errors.New("service not visible; no registry request sent")
+	}
+	raw, _ := row["image"].(string)
+	ref, err := parseImage(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := object{"observed_at": time.Now().UTC(), "source": "anonymous_registry", "image": raw, "status": "unknown", "registry_digest": nil, "platform_digest": nil, "core_recorded_digest": nil}
+	if sha256Digest.MatchString(ref.selector) {
+		out["reason"] = "image is digest-pinned; not a tag update check"
+		return out, nil
+	}
+	// Registry traffic is separate from the Core RPC pool and never carries Core headers.
+	select {
+	case registrySlots <- struct{}{}:
+		defer func() { <-registrySlots }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
+	defer cancel()
+	current, err := registry.fetch(ctx, ref)
+	if err != nil {
+		out["reason"] = err.Error()
+		return out, nil
+	}
+	out["registry_digest"] = current.digest
+	out["registry_media_type"] = current.mediaType
+	platform, pErr := current.platform(in)
+	if pErr == nil {
+		out["platform_digest"] = platform
+	}
+	recorded, err := recordedDigest(row, ref)
+	if err != nil {
+		out["reason"] = err.Error()
+		return out, nil
+	}
+	out["core_recorded_digest"] = recorded
+	if recorded == current.digest || (platform != "" && recorded == platform) {
+		out["status"] = "same_content"
+		return out, nil
+	}
+	if pErr != nil {
+		out["reason"] = pErr.Error()
+		return out, nil
+	}
+	ref.selector = recorded
+	old, err := registry.fetch(ctx, ref)
+	if err != nil {
+		out["reason"] = "Core-recorded manifest not comparable: " + err.Error()
+		return out, nil
+	}
+	oldPlatform, err := old.platform(in)
+	if err != nil {
+		out["reason"] = err.Error()
+		return out, nil
+	}
+	out["core_recorded_platform_digest"] = oldPlatform
+	out["status"] = "different_content"
+	if oldPlatform == platform {
+		out["status"] = "same_content"
+	}
+	return out, nil
 }
 
 var registrySlots = make(chan struct{}, 2)

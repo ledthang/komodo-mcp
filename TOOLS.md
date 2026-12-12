@@ -28,6 +28,10 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | resource_catalog | Candidate | P2 | Read per resource | Builds, repos, procedures, actions, schedules; verify supported types |
 | job_action | Candidate | P2 | Execute on target | Run an existing build or pull an existing repo; no scripts or procedure fan-out |
 
+| container_inspect_batch | Candidate | P1 | Inspect per target | 1–12 exact targets, partial results |
+| server_metrics_batch | Candidate | P1 | Read per server | 1–12 servers, partial results |
+| image_registry_check_batch | Candidate (opt-in) | P1 | Read per stack | 1–8 exact service/platform checks, no pulls |
+
 ## Contracts
 
 - Independent endpoint calls and partial results; denial of enrichment must not prevent basic inventory.

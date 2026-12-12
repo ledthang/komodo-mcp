@@ -39,6 +39,8 @@ All Core RPCs below use `POST /read`.
 | `resource_catalog` | `ListBuilds`, `ListRepos`, `ListProcedures`, `ListActions` or `ListSchedules` | One resource kind per call; paginated. |
 | `capabilities` | `GetVersion` | One Core call for version; adapter limits are local. |
 
+Batch variants: `container_inspect_batch` (1–12), `server_metrics_batch` (1–12), and opt-in `image_registry_check_batch` (1–8) reuse the same per-target RPCs and caller credentials, with partial results and bounded concurrency. Registry uncertainty remains an explicit unknown, not a positive update result.
+
 ## Mutation tools
 
 All mutations require `KOMODO_ENABLE_WRITES=true` and a Core identity authorized for the operation. There is no mutation batching. Execute tools report submission; verify completion with `update_status`. Verify state in Core before retrying an ambiguous result.
@@ -56,6 +58,6 @@ All mutations require `KOMODO_ENABLE_WRITES=true` and a Core identity authorized
 
 - Native bulk lowers both MCP and Core call counts. `ListAllStackServices` supports `stacks`, `tags`, `terms` and `state` filters in [Core 2.3.4](https://github.com/moghtech/komodo/blob/v2.3.4/client/core/rs/src/api/read/stack.rs). The adapter currently uses page/limit for bulk runtime inventory, not these filters.
 - Adapter fan-out lowers MCP call count but still sends one Core RPC per target; the adapter bounds concurrent upstream calls. A full page can mean there are more results. Keep page size fixed and follow `possibly_more`.
-- For update audits, separate Core's cached hint, a running image ID, the registry's platform manifest digest and the application version. One does not establish the others. Registry and full OCI inspection are still single-target. Follow the [deployment checklist](DEPLOY-CHECKLIST.md) to verify live coverage, request counts and permissions before switching clients.
+- For update audits, separate Core's cached hint, a running image ID, the registry's platform manifest digest and the application version. One does not establish the others. Registry and OCI inspection support bounded batches as well as single-target requests. Follow the [deployment checklist](DEPLOY-CHECKLIST.md) to verify live coverage, request counts and permissions before switching clients.
 
 Implementation: [RPC transport and entry points](main.go), [audit tools](audit.go), [resource operations](tools_extra.go), [registry evidence](registry.go).
