@@ -13,7 +13,7 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | resource_get | Candidate | P0 | Read on target | Compact details for named resources |
 | fleet_health | Candidate | P0 | Read per resource | Page-local observed state counts and unknown count; no global aggregate |
 | image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime IDs/references and standalone Core image summaries; OCI evidence via container_inspect |
-| image_registry_check | Candidate (opt-in) | P1 | Read on stack | Anonymous HTTPS manifest evidence for one exact service, with explicit platform and no pulls |
+| image_registry_check | Candidate (opt-in) | P1 | Read on stack | HTTPS manifest evidence (anonymous or explicitly host-bound caller authentication) for one exact service, with explicit platform and no pulls |
 | image_updates | Candidate | P0 | Read; additional grants only when needed | Cached update hints only; no independent registry lookup |
 | container_inventory | Candidate | P0 | Endpoint-specific server/resource Read | Native bulk stack service state |
 | workload_logs | Candidate | P1 | Logs plus any Core-required base permission | Bounded multi-target log tails and per-target errors |
@@ -45,3 +45,5 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 `maintenance_verify` compares an explicitly approved OCI config digest against Docker's running image ID and reports Docker health, never application readiness. Registry checks expose config IDs when supported version evidence is verified. Pin the manifest digest in the deployment source of truth before deploying for strict integrity. Registry caches are bounded, anonymous, digest-only and TTL-limited; mutable tags and Core authorization are always checked fresh.
 
 Registry HTTP 429 activates a bounded per-host cooldown for subsequent direct registry/token requests. Cooldown results are unknown, not current. No automatic retries or quota bypass; mutable tags remain uncached.
+
+Optional registry credentials are transport headers (HTTP) or process environment (stdio), never MCP arguments. Authenticated metadata bypasses shared immutable caches. Core Read authorization remains mandatory before registry traffic.

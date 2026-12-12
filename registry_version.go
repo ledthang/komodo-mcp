@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -62,13 +61,13 @@ func (c registryClient) configVersion(ctx context.Context, ref imageRef, in regi
 		return versionEvidence{}, errors.New("registry not on allowlist")
 	}
 	key := versionCacheKey{ref.host, ref.path, digest, in.OS, in.Architecture, in.Variant}
-	if sha256Digest.MatchString(digest) {
+	if !c.authFor(ref.host) && sha256Digest.MatchString(digest) {
 		if value, ok := immutableVersions.get(key); ok {
 			return value, nil
 		}
 	}
 	value, err := retryRegistry(ctx, func() (versionEvidence, error) { return c.configVersionOnce(ctx, ref, in, digest) })
-	if err == nil && sha256Digest.MatchString(digest) {
+	if err == nil && !c.authFor(ref.host) && sha256Digest.MatchString(digest) {
 		immutableVersions.put(key, value)
 	}
 	return value, err
@@ -88,21 +87,9 @@ func (c registryClient) configVersionOnce(ctx context.Context, ref imageRef, in 
 		host = "registry-1.docker.io"
 	}
 	u := url.URL{Scheme: "https", Host: host, Path: "/v2/" + ref.path + "/blobs/" + m.config}
-	res, err := c.get(ctx, u.String(), "application/octet-stream", "")
+	res, err := c.getResource(ctx, u.String(), "application/octet-stream", host, ref.path)
 	if err != nil {
 		return versionEvidence{}, err
-	}
-	if res.StatusCode == http.StatusUnauthorized {
-		challenge := res.Header.Get("WWW-Authenticate")
-		res.Body.Close()
-		token, err := c.token(ctx, challenge, host, ref.path)
-		if err != nil {
-			return versionEvidence{}, err
-		}
-		res, err = c.get(ctx, u.String(), "application/octet-stream", token)
-		if err != nil {
-			return versionEvidence{}, err
-		}
 	}
 	res, err = followConfigRedirects(ctx, res, u.String())
 	if err != nil {

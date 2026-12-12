@@ -55,3 +55,5 @@ KOMODO_TEST_MCP_URL=https://your-canary.example/mcp python3 scripts/smoke-http.p
 Before selecting a service, confirm the stack is running and Compose mode. Selective writes require `GetStack` Read access in addition to Execute; unknown mode and Swarm are rejected. Compare approved digest to the actual running image after deployment. For strict pre-deploy integrity, pin the approved digest in the deployment source of truth; a mutable tag cannot provide that guarantee. Verify Docker health when configured and application-specific readiness independently. Never retry an unconfirmed mutation blindly.
 
 Maintainer acceptance exception: live A/B scoped-key checks are deferred; do not record them as passed. Automated permission regression tests remain mandatory.
+
+- [ ] For optional private registry authentication, use independently scoped read-only registry identities via TLS-protected per-caller headers. Confirm correct credentials succeed, wrong or absent credentials fail for private content, duplicate/partial headers are rejected, and credentials never leave the explicitly trusted host. Do not expose credentials in tool arguments, traces, or response bodies.

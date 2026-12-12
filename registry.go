@@ -29,6 +29,7 @@ var bearerParam = regexp.MustCompile("(?:^|,)\\s*([a-zA-Z]+)=\"([^\"\\\\\\r\\n]*
 type registryClient struct {
 	allowed map[string]bool
 	http    *http.Client
+	auth    registryCredential
 }
 type registryInput struct {
 	Stack        string `json:"stack"`
@@ -131,6 +132,10 @@ func registryBody(res *http.Response, max int64) ([]byte, error) {
 	return b, nil
 }
 func (c registryClient) get(ctx context.Context, uri, accept, token string) (*http.Response, error) {
+	return c.getAuthorized(ctx, uri, accept, token, false)
+}
+
+func (c registryClient) getAuthorized(ctx context.Context, uri, accept, token string, basic bool) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return nil, errors.New("invalid registry request")
@@ -139,7 +144,12 @@ func (c registryClient) get(ctx context.Context, uri, accept, token string) (*ht
 		return nil, err
 	}
 	req.Header.Set("Accept", accept)
-	if token != "" {
+	if basic {
+		if req.URL.Scheme != "https" || !c.authFor(req.URL.Host) {
+			return nil, errors.New("registry credential destination denied")
+		}
+		req.SetBasicAuth(c.auth.username, c.auth.password)
+	} else if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.http.Do(req)
@@ -153,6 +163,9 @@ func (c registryClient) get(ctx context.Context, uri, accept, token string) (*ht
 }
 func (c registryClient) token(ctx context.Context, challenge, host, path string) (string, error) {
 	deny := errors.New("registry anonymous token unavailable")
+	if c.authFor(host) {
+		deny = errors.New("registry authenticated token unavailable")
+	}
 	scheme, params, ok := strings.Cut(strings.TrimSpace(challenge), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return "", deny
@@ -170,7 +183,7 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery {
 		return "", deny
 	}
-	if !registryRealmAllowed(host, u.Host) {
+	if !registryRealmAllowed(host, u.Host) || (c.authFor(host) && u.Host != host) {
 		return "", deny
 	}
 	q := url.Values{"scope": []string{"repository:" + path + ":pull"}}
@@ -178,7 +191,7 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 		q.Set("service", s)
 	}
 	u.RawQuery = q.Encode()
-	res, err := c.get(ctx, u.String(), "application/json", "")
+	res, err := c.getAuthorized(ctx, u.String(), "application/json", "", c.authFor(host))
 	if err != nil {
 		return "", err
 	}
@@ -206,13 +219,13 @@ func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, erro
 	if !c.allowed[ref.host] && !c.allowed["*"] {
 		return manifest{}, errors.New("registry not on allowlist")
 	}
-	if sha256Digest.MatchString(ref.selector) {
+	if !c.authFor(ref.host) && sha256Digest.MatchString(ref.selector) {
 		if value, ok := immutableManifests.get(ref); ok {
 			return value, nil
 		}
 	}
 	value, err := retryRegistry(ctx, func() (manifest, error) { return c.fetchOnce(ctx, ref) })
-	if err == nil && sha256Digest.MatchString(ref.selector) {
+	if err == nil && !c.authFor(ref.host) && sha256Digest.MatchString(ref.selector) {
 		immutableManifests.put(ref, value)
 	}
 	return value, err
@@ -227,21 +240,9 @@ func (c registryClient) fetchOnce(ctx context.Context, ref imageRef) (manifest, 
 		host = "registry-1.docker.io"
 	}
 	u := url.URL{Scheme: "https", Host: host, Path: "/v2/" + ref.path + "/manifests/" + ref.selector}
-	res, err := c.get(ctx, u.String(), manifestTypes, "")
+	res, err := c.getResource(ctx, u.String(), manifestTypes, host, ref.path)
 	if err != nil {
 		return manifest{}, err
-	}
-	if res.StatusCode == http.StatusUnauthorized {
-		challenge := res.Header.Get("WWW-Authenticate")
-		res.Body.Close()
-		token, err := c.token(ctx, challenge, host, ref.path)
-		if err != nil {
-			return manifest{}, err
-		}
-		res, err = c.get(ctx, u.String(), manifestTypes, token)
-		if err != nil {
-			return manifest{}, err
-		}
 	}
 	contentType, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	reported := res.Header.Get("Docker-Content-Digest")
@@ -313,7 +314,8 @@ func addRegistryTool(s *mcp.Server, c core) {
 	if err != nil || len(registry.allowed) == 0 {
 		return
 	}
-	readTool(s, "image_registry_check", "Check one exact readable stack service against an allowlisted registry. Anonymous HTTPS metadata only, no pull or Core key to registry. Platform is explicit.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryInput) (*mcp.CallToolResult, object, error) {
+	registry.auth = c.registryAuth
+	readTool(s, "image_registry_check", "Check one exact readable stack service against an allowlisted registry. HTTPS metadata only; optional host-bound caller registry credentials, no pull or Core key to registry. Platform is explicit.", func(ctx context.Context, _ *mcp.CallToolRequest, in registryInput) (*mcp.CallToolResult, object, error) {
 		o, err := registryCheckOne(ctx, c, registry, in)
 		return nil, o, err
 	})
@@ -370,6 +372,9 @@ func registryCheckOne(ctx context.Context, c core, registry registryClient, in r
 		return nil, err
 	}
 	out := object{"observed_at": time.Now().UTC(), "source": "anonymous_registry", "image": raw, "status": "unknown", "registry_digest": nil, "platform_digest": nil, "core_recorded_digest": nil}
+	if registry.authFor(ref.host) {
+		out["source"] = "authenticated_registry"
+	}
 	if sha256Digest.MatchString(ref.selector) {
 		out["reason"] = "image is digest-pinned; not a tag update check"
 		return out, nil

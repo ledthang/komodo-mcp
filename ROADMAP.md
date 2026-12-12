@@ -47,3 +47,7 @@ Release recovery: same-commit source tags and matching version-image digests can
 ### v0.3.1
 
 Bounded per-HTTP-host registry cooldown following HTTP 429, with a 30-second default and local suppression capped at 15 minutes. No automatic retry of 429. The cooldown does not cover redirected CDN requests, and in-flight requests may complete. Live permission isolation remains waived. Source-of-truth digest pinning and application-specific readiness remain external integration work.
+
+### v0.4.0
+
+Opt-in caller-scoped private registry credentials, exact explicit host allowlisting, Basic and same-host Bearer challenge support, authenticated cache bypass. Cross-host authenticated realms and multiple registry credentials per request are not supported. Live deployment acceptance is separate from synthetic tests.
