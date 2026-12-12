@@ -6,15 +6,18 @@ Komodo Core decides what each API identity can see or do. The adapter does not r
 
 ## Quick start: Docker
 
-The prebuilt image targets Linux AMD64 and ARM64. From a checkout, set `KOMODO_ADDRESS` to the HTTPS URL of your Komodo Core instance:
+The prebuilt image supports Linux AMD64 and ARM64. You only need [`compose.prebuilt.yml`](compose.prebuilt.yml) and [`.env.example`](.env.example) in the same directory.
 
 ```sh
-export KOMODO_ADDRESS=https://core.example.com
-docker compose -f compose.prebuilt.yml up -d --pull always
-curl --fail --silent --show-error http://127.0.0.1:18080/healthz
+cp .env.example .env
+# Edit .env and set KOMODO_ADDRESS to your Komodo Core URL.
+docker compose --env-file .env -f compose.prebuilt.yml up -d --pull always
+docker compose --env-file .env -f compose.prebuilt.yml ps
 ```
 
-For reproducible deployments, set `KOMODO_IMAGE=ghcr.io/ledthang/komodo-mcp@sha256:<digest>` using the digest reported by a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml). If the package is private, authenticate to GHCR with an account that has read access first. To build locally, run `docker compose -f compose.canary.yml up -d --build` instead.
+The default host endpoint is `http://127.0.0.1:18080/mcp`; change `KOMODO_PORT` in `.env` if the port is in use. `curl -fsS http://127.0.0.1:18080/healthz` exits successfully with an empty body when the process is up. Keep API keys out of the Compose file and `.env`; configure them on the client instead.
+
+For reproducible deployments, set `KOMODO_IMAGE=ghcr.io/ledthang/komodo-mcp@sha256:<digest>` using the digest reported by a successful [publish run](https://github.com/ledthang/komodo-mcp/actions/workflows/ci.yml). To build locally from a full checkout, use `compose.canary.yml` and `up -d --build` instead.
 
 Point a server-side MCP client at `http://127.0.0.1:18080/mcp` using **Streamable HTTP**. Configure these headers from your client's secret store on **every** request:
 

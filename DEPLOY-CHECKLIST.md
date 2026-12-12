@@ -4,6 +4,8 @@ Keep the current Komodo MCP running. Use a new local port, route and client entr
 
 ## Docker base
 
+To deploy the published image instead of building locally, copy [`.env.example`](.env.example) to `.env`, edit `KOMODO_ADDRESS`, and use [`compose.prebuilt.yml`](compose.prebuilt.yml) with `docker compose --env-file .env -f compose.prebuilt.yml up -d --pull always`. For acceptance testing, set `KOMODO_IMAGE` to the verified image digest. Run the remaining HTTP, runtime, and auth checks on that image.
+
 - [ ] Build the exact commit with `docker compose -f compose.canary.yml build --pull`. The Dockerfile pins the multi-arch OCI indexes for the official Go (builder) and Alpine (runtime) images. Both indexes must contain the target architecture; explicitly verify the target build/run if it is not the CI runner architecture.
 - [ ] Confirm `docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' komodo-mcp:canary` shows the expected platform and `65532:65532`. Record the Git commit, image ID, both base digests and target architecture. Refresh pins through a vetted commit and rebuild instead of relying on a moving tag.
 - [ ] Start read-only. Keep capabilities dropped and do not mount Docker socket, host directories or Core credentials. The final image includes the binary and a CA bundle copied from the pinned builder; no package download in the final stage. Verify the image config and build args do not contain secrets.

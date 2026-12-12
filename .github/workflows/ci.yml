@@ -20,7 +20,18 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go build -trimpath ./...
       - run: docker build --tag komodo-mcp:ci .
-      - run: KOMODO_ADDRESS=https://core.invalid docker compose -f compose.prebuilt.yml config --quiet
+      - name: Verify example environment and pull-only Compose
+        run: |
+          set -eu
+          docker compose --env-file .env.example -f compose.prebuilt.yml config --format json |
+            jq -e '.services["komodo-mcp"] | (.build == null and
+              .image == "ghcr.io/ledthang/komodo-mcp:latest" and
+              .environment.KOMODO_ADDRESS == "https://core.example.com" and
+              .environment.KOMODO_ENABLE_WRITES == "false" and
+              (.environment | has("KOMODO_API_KEY") or has("KOMODO_API_SECRET") | not) and
+              .ports[0].host_ip == "127.0.0.1" and
+              (.ports[0].published | tostring) == "18080" and
+              .read_only == true)'
       - name: Check Compose and locked non-root runtime
         run: |
           set -eu
