@@ -1,0 +1,55 @@
+name: Go format
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: go-format-main
+  cancel-in-progress: true
+jobs:
+  format:
+    if: github.repository == 'ledthang/komodo-mcp'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Format Go source
+        id: format
+        run: |
+          set -eu
+          gofmt -w .
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --stat
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Commit formatting only
+        id: commit
+        if: steps.format.outputs.changed == 'true'
+        run: |
+          set -eu
+          head="$(git ls-remote origin refs/heads/main | cut -f 1)"
+          test "$head" = "$GITHUB_SHA" || { echo "Main advanced; skipping stale formatter"; exit 0; }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- '*.go'
+          git diff --cached --quiet && exit 0
+          git commit -m 'style: format Go source'
+          git push origin HEAD:refs/heads/main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Trigger CI for formatter commit
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run ci.yml --ref main --repo "$GITHUB_REPOSITORY"
