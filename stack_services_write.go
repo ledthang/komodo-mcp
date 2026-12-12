@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"regexp"
 )
@@ -24,4 +25,22 @@ func stackServiceParams(stack string, services []string) (object, error) {
 	}
 	params["services"] = services
 	return params, nil
+}
+
+// Core 2.3.4 ignores service filters for Swarm deploy. Fail closed on an
+// absent or unknown mode rather than silently executing a whole stack.
+func requireComposeStack(ctx context.Context, c core, stack string) error {
+	var row object
+	if err := c.call(ctx, "/read/GetStack", object{"stack": stack}, &row); err != nil {
+		return err
+	}
+	cfg, ok := row["config"].(map[string]any)
+	if !ok {
+		return errors.New("stack configuration unavailable; selective operation refused")
+	}
+	swarm, ok := cfg["swarm_id"].(string)
+	if !ok || swarm != "" {
+		return errors.New("stack mode unknown or Swarm; selective operation refused")
+	}
+	return nil
 }

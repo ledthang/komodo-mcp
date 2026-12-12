@@ -115,13 +115,18 @@ func registryBody(res *http.Response, max int64) ([]byte, error) {
 			return nil, errors.New("manifest unavailable")
 		case 429:
 			return nil, rateLimitError(res.Header.Get("Retry-After"))
+		case 502, 503, 504:
+			return nil, errRegistryTransient
 		default:
 			return nil, fmt.Errorf("registry HTTP %d", res.StatusCode)
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
-	if err != nil || int64(len(b)) > max {
-		return nil, errors.New("invalid or oversized registry response")
+	if err != nil {
+		return nil, errRegistryRead
+	}
+	if int64(len(b)) > max {
+		return nil, errors.New("registry response exceeds size limit")
 	}
 	return b, nil
 }
@@ -136,7 +141,7 @@ func (c registryClient) get(ctx context.Context, uri, accept, token string) (*ht
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New("registry request failed")
+		return nil, errRegistryRequest
 	}
 	return resp, nil
 }
@@ -192,6 +197,10 @@ func (c registryClient) token(ctx context.Context, challenge, host, path string)
 	return tok, nil
 }
 func (c registryClient) fetch(ctx context.Context, ref imageRef) (manifest, error) {
+	return retryRegistry(ctx, func() (manifest, error) { return c.fetchOnce(ctx, ref) })
+}
+
+func (c registryClient) fetchOnce(ctx context.Context, ref imageRef) (manifest, error) {
 	if !c.allowed[ref.host] && !c.allowed["*"] {
 		return manifest{}, errors.New("registry not on allowlist")
 	}

@@ -82,6 +82,9 @@ func inspectView(o object) object {
 	p := pick(o, "Id", "Name", "Image", "Created", "RestartCount", "Platform")
 	if state, ok := o["State"].(map[string]any); ok {
 		p["state"] = pick(state, "Status", "Running", "Restarting", "OOMKilled", "ExitCode", "StartedAt", "FinishedAt")
+		if health, ok := state["Health"].(map[string]any); ok {
+			p["health"] = pick(health, "Status", "FailingStreak")
+		}
 	}
 	p["oci_version"] = nil
 	p["oci_revision"] = nil
@@ -191,6 +194,11 @@ func addExtraTools(s *mcp.Server, c core) {
 		params, err := stackServiceParams(in.Target, in.Services)
 		if err != nil {
 			return nil, nil, err
+		}
+		if len(in.Services) > 0 {
+			if err := requireComposeStack(ctx, c, in.Target); err != nil {
+				return nil, nil, err
+			}
 		}
 		o, err := executeSingle(ctx, c, "PullStack", params)
 		return nil, o, err

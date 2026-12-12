@@ -23,3 +23,11 @@ Use the [Docker and MCP auth checklist](DEPLOY-CHECKLIST.md) for the canary.
 5. Canary alongside the current adapter. Keep rollback by endpoint switch and do not replace the live adapter before acceptance.
 
 No privileged fallback, arbitrary Core RPC, interactive terminal, destructive bulk writes, independently stored access grants, image pulls in audit paths, or production replacement before acceptance.
+
+## Current implementation and acceptance gaps
+
+- Batch registry checks, OCI version evidence, bounded redirect handling and selective Compose maintenance are implemented. Selective writes now require caller-visible stack mode and reject Swarm/unknown modes.
+- Container inspection includes safe Docker health status when present; absence of a healthcheck does not prove application readiness.
+- Registry retries are bounded and read-only; rate limits and integrity failures are not retried.
+- Remaining P1: live two-identity permission matrix; digest-pinned deployment via the deployment source of truth (tag checks alone cannot eliminate TOCTOU); application-specific readiness and rollback verification. Do not infer compatibility from version labels.
+- Remaining P2: private registry authorization model, direct old-adapter A/B benchmark, release versioning, exact published-digest security scans, native arm64 acceptance.

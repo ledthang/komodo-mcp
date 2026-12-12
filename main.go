@@ -250,6 +250,11 @@ func server(c core) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
+			if len(in.Services) > 0 {
+				if err := requireComposeStack(ctx, c, in.Stack); err != nil {
+					return nil, nil, err
+				}
+			}
 			out, err := executeSingle(ctx, c, op, params)
 			return nil, out, err
 		})

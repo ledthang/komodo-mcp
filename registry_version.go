@@ -58,8 +58,12 @@ func versionChange(old, next string) string {
 }
 
 func (c registryClient) configVersion(ctx context.Context, ref imageRef, in registryInput, digest string) (versionEvidence, error) {
+	return retryRegistry(ctx, func() (versionEvidence, error) { return c.configVersionOnce(ctx, ref, in, digest) })
+}
+
+func (c registryClient) configVersionOnce(ctx context.Context, ref imageRef, in registryInput, digest string) (versionEvidence, error) {
 	ref.selector = digest
-	m, err := c.fetch(ctx, ref)
+	m, err := c.fetchOnce(ctx, ref)
 	if err != nil {
 		return versionEvidence{}, err
 	}

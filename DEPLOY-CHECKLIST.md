@@ -49,3 +49,7 @@ KOMODO_TEST_MCP_URL=https://your-canary.example/mcp python3 scripts/smoke-http.p
 - [ ] Run the read-only benchmark with `KOMODO_TEST_PARITY=all` per [README](README.md#live-smoke-test-and-rollout); compare to the old adapter with the same grants and a steady fleet. Capture visible stacks/deployments, coverage, call counts, bytes, latency, errors and unknowns. Do not compare permissions from different users.
 - [ ] If enabling `KOMODO_REGISTRY_HOSTS`, test a multi-arch public tag, a denied private registry and a rate limit. Confirm update status stays unknown when evidence is unavailable, no image layers are fetched, and no Core credential is forwarded.
 - [ ] Save evidence privately and reference the commit. Remove real routes, hostnames, resource names, logs and credentials from any public report. Keep the existing adapter until live checks and rollout approval are complete.
+
+## Maintenance acceptance
+
+Before selecting a service, confirm the stack is running and Compose mode. Selective writes require `GetStack` Read access in addition to Execute; unknown mode and Swarm are rejected. Compare approved digest to the actual running image after deployment. For strict pre-deploy integrity, pin the approved digest in the deployment source of truth; a mutable tag cannot provide that guarantee. Verify Docker health when configured and application-specific readiness independently. Never retry an unconfirmed mutation blindly.
