@@ -86,11 +86,17 @@ func TestRegistryPlatformDigestAndScope(t *testing.T) {
 	if _, err := out.platform(registryInput{OS: "linux", Architecture: "arm64"}); err == nil {
 		t.Fatal("ambiguous platform accepted")
 	}
-	for _, tuple := range []struct{ tag, error string }{{"forbidden", "anonymous token unavailable"}, {"private", "denied anonymous access"}, {"limited", "rate limited"}, {"mismatch", "digest mismatch"}} {
+	for _, tuple := range []struct{ tag, error string }{{"forbidden", "anonymous token unavailable"}, {"private", "denied anonymous access"}, {"mismatch", "digest mismatch"}, {"limited", "rate limited"}} {
 		ref.selector = tuple.tag
 		if _, err := c.fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), tuple.error) {
 			t.Errorf("%s: %v", tuple.tag, err)
 		}
+	}
+	// A 429 must suppress subsequent requests to this host, not just retries.
+	beforeCooldown := requests.Load()
+	ref.selector = "latest"
+	if _, err := c.fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "cooldown active") || requests.Load() != beforeCooldown {
+		t.Fatal("rate limited host was contacted during cooldown")
 	}
 	if v, err := out.platform(registryInput{OS: "linux", Architecture: "arm64", Variant: "v1"}); err != nil || v != two {
 		t.Fatalf("wrong platform result %s %v", v, err)
