@@ -41,3 +41,5 @@ Versioned publishing: CI creates a release and versioned image tag only after pu
 ## v0.3 maintenance work
 
 Implemented bounded digest-only metadata caches, explicit batch-deadline outcomes, and read-only image-ID/Docker-health verification. Application readiness remains external; manifest pinning must be performed in the deployment source of truth, not by arbitrary Compose mutation. No private registry credentials or arbitrary network health probes added. Live permission matrix remains waived.
+
+Release recovery: same-commit source tags and matching version-image digests can be reused after partial publication. Conflicting tags fail closed. A rebuilt image with a different digest still requires manual reconciliation; never move an existing release tag automatically. v0.3.0 adds verification, not automatic source-of-truth pinning or arbitrary application probes.

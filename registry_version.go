@@ -161,8 +161,8 @@ func registryVersionEvidence(ctx context.Context, c registryClient, ref imageRef
 }
 
 type versionEvidence struct {
-	Value string
-	Field string
+	Value   string
+	Field   string
 	ImageID string
 }
 

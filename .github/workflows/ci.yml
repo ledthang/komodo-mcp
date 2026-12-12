@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.12'
-      - run: test -z "$(gofmt -l .)"
+      - run: gofmt -l . && test -z "$(gofmt -l .)"
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
       - run: go vet ./...
       - run: go test -race -count=1 ./...
@@ -130,13 +130,16 @@ jobs:
             echo "Release already exists; not moving version tag"
             exit 0
           fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-            echo "Existing source tag requires manual review"; exit 1
+          source_sha="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f 1)"
+          if [ -n "$source_sha" ] && [ "$source_sha" != "$GITHUB_SHA" ]; then
+            echo "Existing source tag differs; refusing to move it"; exit 1
           fi
-          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then
-            echo "Existing image version requires manual review"; exit 1
+          if existing="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' 2>/dev/null)"; then
+            existing_digest="$(printf '%s' "$existing" | jq -er '.digest // .Digest')"
+            test "$existing_digest" = "${PUBLISHED_REF##*@}" || { echo "Existing version digest differs; manual review required"; exit 1; }
+          else
+            docker buildx imagetools create --tag "$IMAGE:$tag" "$PUBLISHED_REF"
           fi
-          docker buildx imagetools create --tag "$IMAGE:$tag" "$PUBLISHED_REF"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --notes "Verified multi-platform image: $PUBLISHED_REF. See ROADMAP.md for acceptance gaps."
       - name: Log out of registry
         if: always()
