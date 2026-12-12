@@ -23,7 +23,7 @@ var registryEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
 type registryConfig struct {
 	AllowPublic bool `yaml:"allow_public"`
-	Registries map[string]struct {
+	Registries  map[string]struct {
 		Username    string `yaml:"username"`
 		PasswordEnv string `yaml:"password_env"`
 	} `yaml:"registries"`
