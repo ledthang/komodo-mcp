@@ -1,5 +1,7 @@
 # Tool catalog
 
+See the [Komodo Core API mapping](CORE-API-MAPPING.md) for RPCs, routing, and which tools batch natively versus fan out.
+
 Status: Candidate = implemented, live acceptance pending. Permissions are delegated to Core and still need live coverage checks. Core is authoritative, including group grants and resource scope. No admin preflight, elevation or cross-key fallback.
 
 | Tool | Status | Priority | Intended permission | Purpose |
