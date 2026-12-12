@@ -24,7 +24,7 @@ All Core RPCs below use `POST /read`.
 | MCP tool | Core RPC | Behavior per MCP call |
 |---|---|---|
 | `inventory` | `ListServers` + `ListStacks` + `ListDeployments` | Three Core calls per page, independently; default page size 25, max 50. |
-| `fleet_health` | `ListServers` + `ListStacks` + `ListDeployments` | Same fan-out as inventory, with a health projection. Missing results are not proof a resource is offline. |
+| `fleet_health` | `ListServers` + `ListStacks` + `ListDeployments` | Same fan-out as inventory, with a health projection and page-local observed state counts. Missing results are not proof a resource is offline. |
 | `container_inventory` | `ListAllStackServices` | Native bulk: one Core call per page. Runtime cache can omit stopped or unassigned stacks. |
 | `stack_services` | `ListStackServices` | Adapter fan-out for 1–20 named stacks; one Core RPC per stack. |
 | `image_inventory` | `ListAllStackServices` (stack), `ListDeployments` (deployment) | One Core call per page. Standalone deployments use a Core image summary, not runtime inspection. |

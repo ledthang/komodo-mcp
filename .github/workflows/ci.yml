@@ -22,6 +22,18 @@ jobs:
       - name: Go vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
       - run: docker build --tag komodo-mcp:ci .
+      - name: Scan runtime image and generate SBOM
+        run: |
+          set -eu
+          docker save komodo-mcp:ci -o "$RUNNER_TEMP/komodo-image.tar"
+          docker run --rm -v "$RUNNER_TEMP:/scan" aquasec/trivy:0.69.3 image --input /scan/komodo-image.tar --format cyclonedx --output /scan/komodo-sbom.json
+          docker run --rm -v "$RUNNER_TEMP:/scan" aquasec/trivy:0.69.3 image --input /scan/komodo-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: komodo-mcp-sbom
+          path: ${{ runner.temp }}/komodo-sbom.json
+          if-no-files-found: warn
       - name: Verify example environment and pull-only Compose
         run: |
           set -eu

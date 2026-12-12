@@ -11,7 +11,7 @@ Status: Candidate = implemented, live acceptance pending. Permissions are delega
 | stack_action | Candidate | P1 | Execute on stack | Explicit start/stop/restart/deploy |
 | capabilities | Candidate | P0 | Authenticated caller | Describe supported features and limits; no privileged permission enumeration |
 | resource_get | Candidate | P0 | Read on target | Compact details for named resources |
-| fleet_health | Candidate | P0 | Read per resource | Paged health projection; no global aggregate |
+| fleet_health | Candidate | P0 | Read per resource | Page-local observed state counts and unknown count; no global aggregate |
 | image_inventory | Candidate | P0 | Read; Inspect only for enrichment if required | Stack runtime IDs/references and standalone Core image summaries; OCI evidence via container_inspect |
 | image_registry_check | Candidate (opt-in) | P1 | Read on stack | Anonymous HTTPS manifest evidence for one exact service, with explicit platform and no pulls |
 | image_updates | Candidate | P0 | Read; additional grants only when needed | Cached update hints only; no independent registry lookup |

@@ -119,19 +119,24 @@ func addAuditTools(s *mcp.Server, c core) {
 		}
 		return nil, compact(o), nil
 	})
-	readTool(s, "fleet_health", "Read paged server, stack and deployment health from Core; does not infer offline from missing rows.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, report, error) {
+	readTool(s, "fleet_health", "Read paged health with exact observed state counts and unknown counts; no global inference from missing rows.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, report, error) {
 		limit, err := validatePage(in)
 		if err != nil {
 			return nil, report{}, err
 		}
 		return nil, batch(ctx, []string{"ListServers", "ListStacks", "ListDeployments"}, func(ctx context.Context, op string) (any, error) {
-			return paged(ctx, c, op, in.Page, limit, nil, func(r object) object {
+			page, err := paged(ctx, c, op, in.Page, limit, nil, func(r object) object {
 				p := pick(r, "id", "_id", "name")
 				if i, ok := r["info"].(map[string]any); ok {
 					p["info"] = pick(i, "state", "status", "server_id", "server_name", "project_missing")
 				}
 				return p
 			})
+			if err != nil {
+				return nil, err
+			}
+			page["summary"] = healthSummary(page["items"].([]object))
+			return page, nil
 		}), nil
 	})
 	readTool(s, "container_inventory", "Read a page from native ListAllStackServices. Runtime cache can omit down stacks; compare with inventory.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, object, error) {
@@ -298,4 +303,25 @@ func safeLog(v string, lines int, secrets ...string) (string, bool) {
 		cut = true
 	}
 	return v, cut
+}
+
+// Counts are deliberately page-local, using observed states rather than
+// guessing Core semantics or treating an absent resource as offline.
+func healthSummary(items []object) object {
+	states := map[string]int{}
+	unknown := 0
+	for _, item := range items {
+		info, _ := item["info"].(map[string]any)
+		state := wireString(info, "state")
+		if state == "" {
+			state = wireString(info, "status")
+		}
+		state = strings.TrimSpace(state)
+		if state == "" {
+			unknown++
+			continue
+		}
+		states[strings.ToLower(state)]++
+	}
+	return object{"scope": "page_only", "observed": len(items), "state_counts": states, "unknown": unknown}
 }

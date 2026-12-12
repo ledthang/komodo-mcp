@@ -1,0 +1,27 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+)
+
+func TestFleetHealthPageCounts(t *testing.T) {
+	upstream := fakeCore(t, func(w http.ResponseWriter, r *http.Request, q wireRequest) {
+		_ = json.NewEncoder(w).Encode([]object{
+			{"id": "a", "info": object{"state": "Running"}},
+			{"id": "b", "info": object{"status": "Stopped"}},
+			{"id": "c"},
+		})
+	})
+	c := connect(t, gateway(t, upstream.URL, false).URL, "read")
+	out := invoke(t, c, "fleet_health", object{"limit": 3}, false)
+	for _, row := range out["results"].([]any) {
+		data := row.(map[string]any)["data"].(map[string]any)
+		summary := data["summary"].(map[string]any)
+		counts := summary["state_counts"].(map[string]any)
+		if summary["scope"] != "page_only" || summary["unknown"] != float64(1) || counts["running"] != float64(1) || counts["stopped"] != float64(1) || data["possibly_more"] != true {
+			t.Fatal("incorrect page-local counts")
+		}
+	}
+}
