@@ -83,6 +83,10 @@ func (c registryClient) configVersion(ctx context.Context, ref imageRef, in regi
 			return "", err
 		}
 	}
+	res, err = followConfigRedirects(ctx, res, u.String())
+	if err != nil {
+		return "", err
+	}
 	b, err := registryBody(res, 1024*1024)
 	if err != nil {
 		return "", err
