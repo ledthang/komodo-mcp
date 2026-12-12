@@ -44,7 +44,7 @@ func publicRegistryIP(ip netip.Addr) bool {
 }
 
 var (
-	errRegistryDNS = errors.New("registry DNS resolution failed")
+	errRegistryDNS     = errors.New("registry DNS resolution failed")
 	errRegistryPrivate = errors.New("registry resolved to non-public address")
 	errRegistryConnect = errors.New("registry connection failed")
 )
