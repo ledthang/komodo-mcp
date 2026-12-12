@@ -1,4 +1,4 @@
-package server
+package core
 
 import (
 	"bytes"
@@ -13,21 +13,21 @@ import (
 	"time"
 )
 
-type core struct {
-	address, key, secret string
-	writes               bool
-	meter                *rpcMeter
+type Client struct {
+	Address, Key, Secret string
+	Writes               bool
+	Meter                *Meter
 }
 
 var slots = make(chan struct{}, 4)
 var client = &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-type rpcMeter struct {
-	calls         atomic.Int64
-	responseBytes atomic.Int64
+type Meter struct {
+	Calls         atomic.Int64
+	ResponseBytes atomic.Int64
 }
 
-func (c core) call(ctx context.Context, route string, params any, out any) error {
+func (c Client) Call(ctx context.Context, route string, params any, out any) error {
 	select {
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
@@ -38,20 +38,20 @@ func (c core) call(ctx context.Context, route string, params any, out any) error
 	if len(parts) != 2 {
 		return errors.New("invalid RPC route")
 	}
-	b, err := json.Marshal(object{"type": parts[1], "params": params})
+	b, err := json.Marshal(map[string]any{"type": parts[1], "params": params})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.address+"/"+parts[0], bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Address+"/"+parts[0], bytes.NewReader(b))
 	if err != nil {
 		return errors.New("request construction failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Api-Key", c.key)
-	req.Header.Set("X-Api-Secret", c.secret)
-	meter := c.meter
+	req.Header.Set("X-Api-Key", c.Key)
+	req.Header.Set("X-Api-Secret", c.Secret)
+	meter := c.Meter
 	if meter != nil {
-		meter.calls.Add(1)
+		meter.Calls.Add(1)
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -75,7 +75,7 @@ func (c core) call(ctx context.Context, route string, params any, out any) error
 		return errors.New("Core response read failed")
 	}
 	if meter != nil {
-		meter.responseBytes.Add(int64(len(data)))
+		meter.ResponseBytes.Add(int64(len(data)))
 	}
 	if len(data) > 2*1024*1024 {
 		return errors.New("Core response exceeds 2 MiB")

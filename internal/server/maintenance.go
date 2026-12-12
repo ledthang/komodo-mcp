@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"errors"
 	"github.com/ledthang/komodo-mcp/internal/registry"
@@ -13,7 +14,7 @@ type maintenanceInput struct {
 	ExpectedImageID string `json:"expected_image_id"`
 }
 
-func verifyMaintenance(ctx context.Context, c core, in maintenanceInput) (object, error) {
+func verifyMaintenance(ctx context.Context, c core.Client, in maintenanceInput) (object, error) {
 	if !registry.IsDigest(in.ExpectedImageID) {
 		return nil, errors.New("expected image config ID must be sha256 digest, not manifest digest")
 	}

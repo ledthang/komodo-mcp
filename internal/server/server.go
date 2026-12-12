@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,9 +20,9 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
-var Version = "0.6.0-dev"
+var Version = "0.6.1-dev"
 
-func server(c core) *mcp.Server {
+func server(c core.Client) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: Version}, nil)
 	readTool(s, "inventory", "Read independent caller-visible server, stack and deployment pages. Zero-based page; limit 1-50; default 25.", func(ctx context.Context, _ *mcp.CallToolRequest, in inventoryInput) (*mcp.CallToolResult, report, error) {
 		limit, err := validatePage(in)
@@ -45,7 +46,7 @@ func server(c core) *mcp.Server {
 		}
 		return nil, batch(ctx, in.Stacks, func(ctx context.Context, t string) (any, error) {
 			var rows []any
-			if err := c.call(ctx, "/read/ListStackServices", object{"stack": t}, &rows); err != nil {
+			if err := c.Call(ctx, "/read/ListStackServices", object{"stack": t}, &rows); err != nil {
 				return nil, err
 			}
 			if rows == nil {
@@ -60,7 +61,7 @@ func server(c core) *mcp.Server {
 	addAuditTools(s, c)
 	addExtraTools(s, c)
 	addRegistryTool(s, c)
-	if c.writes {
+	if c.Writes {
 		mcp.AddTool(s, &mcp.Tool{Name: "stack_action", Description: "Execute one explicit stack start, stop, restart or deploy; optional exact Compose services. May interrupt service; Core enforces Execute. Returns submission status, not verified completion.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in actionInput) (*mcp.CallToolResult, object, error) {
 			actions := map[string]string{"start": "StartStack", "stop": "StopStack", "restart": "RestartStack", "deploy": "DeployStack"}
 			op, ok := actions[in.Action]

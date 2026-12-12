@@ -1,6 +1,8 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/config"
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -21,19 +23,19 @@ func TestLiveReadOnlyCore(t *testing.T) {
 	}
 	key, secret := os.Getenv("KOMODO_TEST_KEY"), os.Getenv("KOMODO_TEST_SECRET")
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || !validCredential(key) || !validCredential(secret) {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || !config.ValidCredential(key) || !config.ValidCredential(secret) {
 		t.Fatal("provide an HTTPS Core URL and a scoped read key and secret via environment")
 	}
 
-	runReadOnlyCoreAudit(t, core{address: address, key: key, secret: secret}, os.Getenv("KOMODO_TEST_PARITY"))
+	runReadOnlyCoreAudit(t, core.Client{Address: address, Key: key, Secret: secret}, os.Getenv("KOMODO_TEST_PARITY"))
 }
 
-func runReadOnlyCoreAudit(t *testing.T, c core, parity string) {
+func runReadOnlyCoreAudit(t *testing.T, c core.Client, parity string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	meter := &rpcMeter{}
-	c.meter = meter
+	meter := &core.Meter{}
+	c.Meter = meter
 	serverSide, clientSide := mcp.NewInMemoryTransports()
 	ss, err := server(c).Connect(ctx, serverSide, nil)
 	if err != nil {
@@ -126,7 +128,7 @@ func runReadOnlyCoreAudit(t *testing.T, c core, parity string) {
 			t.Fatal("bulk runtime contains stack not present in caller inventory")
 		}
 	}
-	t.Logf("Core=%s servers=%d stacks=%d deployments=%d runtime_stacks=%d runtime_services=%d mcp_calls=%d core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", version, counts["ListServers"], len(stackIDs), counts["ListDeployments"], len(runtimeStacks), len(seen), nCalls, meter.calls.Load(), nBytes, meter.responseBytes.Load(), time.Since(start).Round(time.Millisecond))
+	t.Logf("Core=%s servers=%d stacks=%d deployments=%d runtime_stacks=%d runtime_services=%d mcp_calls=%d core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", version, counts["ListServers"], len(stackIDs), counts["ListDeployments"], len(runtimeStacks), len(seen), nCalls, meter.Calls.Load(), nBytes, meter.ResponseBytes.Load(), time.Since(start).Round(time.Millisecond))
 	if parity == "" {
 		return
 	}
@@ -155,7 +157,7 @@ func runReadOnlyCoreAudit(t *testing.T, c core, parity string) {
 		}
 		ids = picked
 	}
-	c0, b0, n0, w0 := meter.calls.Load(), meter.responseBytes.Load(), nCalls, time.Now()
+	c0, b0, n0, w0 := meter.Calls.Load(), meter.ResponseBytes.Load(), nCalls, time.Now()
 	structured0 := nBytes
 	expected := map[string]int{}
 	for k := range seen {
@@ -185,5 +187,5 @@ func runReadOnlyCoreAudit(t *testing.T, c core, parity string) {
 			}
 		}
 	}
-	t.Logf("parity=%s stacks=%d mcp_calls=%d single_stack_core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", parity, len(ids), nCalls-n0, meter.calls.Load()-c0, nBytes-structured0, meter.responseBytes.Load()-b0, time.Since(w0).Round(time.Millisecond))
+	t.Logf("parity=%s stacks=%d mcp_calls=%d single_stack_core_calls=%d structured_bytes=%d core_response_bytes=%d wall=%s", parity, len(ids), nCalls-n0, meter.Calls.Load()-c0, nBytes-structured0, meter.ResponseBytes.Load()-b0, time.Since(w0).Round(time.Millisecond))
 }

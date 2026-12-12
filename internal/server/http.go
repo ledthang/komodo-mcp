@@ -1,9 +1,10 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
+	"github.com/ledthang/komodo-mcp/internal/config"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"net/http"
-	"strings"
 )
 
 // The SDK sets no-cache for streaming; these per-caller responses must not
@@ -24,7 +25,7 @@ func (w noStoreWriter) Flush() {
 }
 func httpHandler(address string, writes bool) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return server(core{address: address, key: r.Header.Get("X-Api-Key"), secret: r.Header.Get("X-Api-Secret"), writes: writes})
+		return server(core.Client{Address: address, Key: r.Header.Get("X-Api-Key"), Secret: r.Header.Get("X-Api-Secret"), Writes: writes})
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -35,7 +36,7 @@ func httpHandler(address string, writes bool) http.Handler {
 			return
 		}
 		k, s := r.Header.Values("X-Api-Key"), r.Header.Values("X-Api-Secret")
-		if len(k) != 1 || len(s) != 1 || !validCredential(k[0]) || !validCredential(s[0]) {
+		if len(k) != 1 || len(s) != 1 || !config.ValidCredential(k[0]) || !config.ValidCredential(s[0]) {
 			http.Error(w, "credentials required", 401)
 			return
 		}
@@ -43,7 +44,4 @@ func httpHandler(address string, writes bool) http.Handler {
 		h.ServeHTTP(w, r)
 	})
 	return mux
-}
-func validCredential(s string) bool {
-	return len(s) <= 1024 && s != "" && s == strings.TrimSpace(s) && !strings.ContainsAny(s, ",\r\n")
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -272,17 +273,17 @@ func TestCoreRedirectLimitsAndTimeout(t *testing.T) {
 			<-r.Context().Done()
 		}
 	})
-	c := core{address: remote.URL, key: "k", secret: "s"}
+	c := core.Client{Address: remote.URL, Key: "k", Secret: "s"}
 	var out object
-	if err := c.call(context.Background(), "/read/Redirect", object{}, &out); err == nil || follow.Load() != 0 {
+	if err := c.Call(context.Background(), "/read/Redirect", object{}, &out); err == nil || follow.Load() != 0 {
 		t.Fatalf("redirect was followed or ignored: %v", err)
 	}
-	if err := c.call(context.Background(), "/read/Oversize", object{}, &out); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	if err := c.Call(context.Background(), "/read/Oversize", object{}, &out); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("unexpected size result: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	if err := c.call(ctx, "/read/Slow", object{}, &out); err == nil {
+	if err := c.Call(ctx, "/read/Slow", object{}, &out); err == nil {
 		t.Fatal("missing timeout")
 	}
 }
@@ -499,7 +500,7 @@ func TestReadOnlyBenchmarkFixture(t *testing.T) {
 		limit, page := int(q.Params["limit"].(float64)), int(q.Params["page"].(float64))
 		_ = json.NewEncoder(w).Encode(rows[min(page*limit, len(rows)):min((page+1)*limit, len(rows))])
 	})
-	runReadOnlyCoreAudit(t, core{address: upstream.URL, key: "fixture", secret: "fixture-secret"}, "all")
+	runReadOnlyCoreAudit(t, core.Client{Address: upstream.URL, Key: "fixture", Secret: "fixture-secret"}, "all")
 	if n := requests.Load(); n != 5+stacks {
 		t.Fatalf("unexpected benchmark count: %d", n)
 	}

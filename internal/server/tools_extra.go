@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"errors"
 	"fmt"
@@ -65,9 +66,9 @@ func updateProjection(o object) object {
 	}
 	return p
 }
-func executeSingle(ctx context.Context, c core, op string, params object) (object, error) {
+func executeSingle(ctx context.Context, c core.Client, op string, params object) (object, error) {
 	var o object
-	if err := c.call(ctx, "/execute/"+op, params, &o); err != nil {
+	if err := c.Call(ctx, "/execute/"+op, params, &o); err != nil {
 		return nil, fmt.Errorf("submission not confirmed: %w; check Core before retrying", err)
 	}
 	if wireID(o) == "" {
@@ -102,7 +103,7 @@ func inspectView(o object) object {
 	}
 	return p
 }
-func addExtraTools(s *mcp.Server, c core) {
+func addExtraTools(s *mcp.Server, c core.Client) {
 	readTool(s, "container_inspect", "Inspect one deployment or exact stack service; allowlisted fields only.", func(ctx context.Context, _ *mcp.CallToolRequest, in logTarget) (*mcp.CallToolResult, object, error) {
 		o, err := inspectOne(ctx, c, in)
 		return nil, o, err
@@ -144,7 +145,7 @@ func addExtraTools(s *mcp.Server, c core) {
 			return nil, nil, errors.New("invalid update id")
 		}
 		var o object
-		if err := c.call(ctx, "/read/GetUpdate", object{"id": in.Target}, &o); err != nil {
+		if err := c.Call(ctx, "/read/GetUpdate", object{"id": in.Target}, &o); err != nil {
 			return nil, nil, err
 		}
 		if o["status"] == nil {
@@ -173,7 +174,7 @@ func addExtraTools(s *mcp.Server, c core) {
 			return nil, nil, errors.New("invalid kind or target")
 		}
 		var o object
-		if err := c.call(ctx, "/read/Get"+suffix, object{kind: in.Target}, &o); err != nil {
+		if err := c.Call(ctx, "/read/Get"+suffix, object{kind: in.Target}, &o); err != nil {
 			return nil, nil, err
 		}
 		cfg, ok := o["config"].(map[string]any)
@@ -183,7 +184,7 @@ func addExtraTools(s *mcp.Server, c core) {
 		return nil, object{"id": wireID(o), "name": o["name"], "kind": kind, "config": pick(cfg, "send_alerts", "poll_for_updates")}, nil
 	})
 
-	if !c.writes {
+	if !c.Writes {
 		return
 	}
 	mutateTool(s, "deployment_action", "Submit one deployment start, stop, restart, or deploy. Check update_status for completion.", func(ctx context.Context, _ *mcp.CallToolRequest, in lifecycleInput) (*mcp.CallToolResult, object, error) {
@@ -220,7 +221,7 @@ func addExtraTools(s *mcp.Server, c core) {
 		if suffix == "" || !validTarget(in.ID) || (in.Config.SendAlerts == nil && in.Config.PollForUpdates == nil) {
 			return nil, nil, errors.New("provide a supported kind, ID and at least one setting")
 		}
-		o, err := c.writeResource(ctx, "Update"+suffix, object{"id": in.ID, "config": in.Config})
+		o, err := writeResource(ctx, c, "Update"+suffix, object{"id": in.ID, "config": in.Config})
 		return nil, o, err
 	})
 	mutateTool(s, "resource_create", "Create an unassigned stack or deployment record without a host, image, compose contents or deploy.", func(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, object, error) {
@@ -228,7 +229,7 @@ func addExtraTools(s *mcp.Server, c core) {
 		if suffix == "" || !validTarget(in.Name) {
 			return nil, nil, errors.New("invalid kind or resource name")
 		}
-		o, err := c.writeResource(ctx, "Create"+suffix, object{"name": in.Name, "config": in.Config})
+		o, err := writeResource(ctx, c, "Create"+suffix, object{"name": in.Name, "config": in.Config})
 		return nil, o, err
 	})
 }
@@ -242,9 +243,9 @@ func configKind(kind string) (string, string) {
 	return "", ""
 }
 
-func (c core) writeResource(ctx context.Context, op string, params object) (object, error) {
+func writeResource(ctx context.Context, c core.Client, op string, params object) (object, error) {
 	var o object
-	if err := c.call(ctx, "/write/"+op, params, &o); err != nil {
+	if err := c.Call(ctx, "/write/"+op, params, &o); err != nil {
 		return nil, fmt.Errorf("write not confirmed: %w; check Core before retrying", err)
 	}
 	if wireID(o) == "" {
@@ -280,7 +281,7 @@ func indexInspectTargets(in []logTarget) ([]string, map[string]logTarget, error)
 	return keys, targets, nil
 }
 
-func inspectOne(ctx context.Context, c core, in logTarget) (object, error) {
+func inspectOne(ctx context.Context, c core.Client, in logTarget) (object, error) {
 	if !validTarget(in.Target) {
 		return nil, errors.New("invalid target")
 	}
@@ -297,7 +298,7 @@ func inspectOne(ctx context.Context, c core, in logTarget) (object, error) {
 		return nil, errors.New("provide a deployment or stack with service")
 	}
 	var o object
-	if err := c.call(ctx, "/read/"+op, params, &o); err != nil {
+	if err := c.Call(ctx, "/read/"+op, params, &o); err != nil {
 		return nil, err
 	}
 	if id, _ := o["Id"].(string); id == "" {
@@ -306,12 +307,12 @@ func inspectOne(ctx context.Context, c core, in logTarget) (object, error) {
 	return inspectView(o), nil
 }
 
-func metricsOne(ctx context.Context, c core, in exactTarget) (object, error) {
+func metricsOne(ctx context.Context, c core.Client, in exactTarget) (object, error) {
 	if !validTarget(in.Target) {
 		return nil, errors.New("invalid server")
 	}
 	var o object
-	if err := c.call(ctx, "/read/GetSystemStats", object{"server": in.Target}, &o); err != nil {
+	if err := c.Call(ctx, "/read/GetSystemStats", object{"server": in.Target}, &o); err != nil {
 		return nil, err
 	}
 	if o == nil {

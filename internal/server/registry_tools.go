@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ type registryInput struct {
 	Variant      string `json:"variant,omitempty"`
 }
 
-func addRegistryTool(s *mcp.Server, c core) {
+func addRegistryTool(s *mcp.Server, c core.Client) {
 	probe, err := registry.New()
 	if err != nil || !probe.Enabled() {
 		return
@@ -52,12 +53,12 @@ type registryBatchInput struct {
 	Targets []registryInput `json:"targets"`
 }
 
-func registryCheckOne(ctx context.Context, c core, probe registry.Client, in registryInput) (object, error) {
+func registryCheckOne(ctx context.Context, c core.Client, probe registry.Client, in registryInput) (object, error) {
 	if !validTarget(in.Stack) || !validTarget(in.Service) || !registry.ValidPlatformPart(in.OS) || !registry.ValidPlatformPart(in.Architecture) || (in.Variant != "" && !registry.ValidPlatformPart(in.Variant)) {
 		return nil, errors.New("provide an exact stack/service and valid os/architecture")
 	}
 	var rows []object
-	if err := c.call(ctx, "/read/ListStackServices", object{"stack": in.Stack}, &rows); err != nil {
+	if err := c.Call(ctx, "/read/ListStackServices", object{"stack": in.Stack}, &rows); err != nil {
 		return nil, err
 	}
 	var row object

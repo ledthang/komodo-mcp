@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ledthang/komodo-mcp/internal/core"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,13 +36,13 @@ func validTarget(s string) bool {
 func readTool[I, O any](s *mcp.Server, name, desc string, handler func(context.Context, *mcp.CallToolRequest, I) (*mcp.CallToolResult, O, error)) {
 	mcp.AddTool(s, &mcp.Tool{Name: name, Description: desc, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, handler)
 }
-func paged(ctx context.Context, c core, op string, page, limit int, params object, project func(object) object) (object, error) {
+func paged(ctx context.Context, c core.Client, op string, page, limit int, params object, project func(object) object) (object, error) {
 	if params == nil {
 		params = object{}
 	}
 	params["page"], params["limit"] = page, limit
 	var rows []object
-	if err := c.call(ctx, "/read/"+op, params, &rows); err != nil {
+	if err := c.Call(ctx, "/read/"+op, params, &rows); err != nil {
 		return nil, err
 	}
 	if rows == nil || len(rows) > limit {
@@ -94,11 +95,11 @@ func compactService(x object) object {
 	}
 	return p
 }
-func addAuditTools(s *mcp.Server, c core) {
+func addAuditTools(s *mcp.Server, c core.Client) {
 	readTool(s, "capabilities", "Return local bounds and observed Core version; no admin preflight.", func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, object, error) {
 		var v object
-		o := object{"max_page_size": 50, "max_log_targets": 4, "max_upstream_concurrency": 4, "writes_enabled": c.writes, "authorization": "Core checks each call"}
-		if err := c.call(ctx, "/read/GetVersion", object{}, &v); err != nil {
+		o := object{"max_page_size": 50, "max_log_targets": 4, "max_upstream_concurrency": 4, "writes_enabled": c.Writes, "authorization": "Core checks each call"}
+		if err := c.Call(ctx, "/read/GetVersion", object{}, &v); err != nil {
 			o["core_version_error"] = err.Error()
 		} else {
 			o["core_version"] = v["version"]
@@ -111,7 +112,7 @@ func addAuditTools(s *mcp.Server, c core) {
 			return nil, nil, errors.New("invalid kind or target")
 		}
 		var o object
-		if err := c.call(ctx, "/read/"+op, object{in.Kind: in.Target}, &o); err != nil {
+		if err := c.Call(ctx, "/read/"+op, object{in.Kind: in.Target}, &o); err != nil {
 			return nil, nil, err
 		}
 		if o == nil {
@@ -256,14 +257,14 @@ func addAuditTools(s *mcp.Server, c core) {
 				Stderr  *string `json:"stderr"`
 				Success *bool   `json:"success"`
 			}
-			if err := c.call(ctx, "/read/"+op, params, &o); err != nil {
+			if err := c.Call(ctx, "/read/"+op, params, &o); err != nil {
 				return nil, err
 			}
 			if o.Stdout == nil || o.Stderr == nil {
 				return nil, errors.New("invalid Core log result")
 			}
-			out, oc := safeLog(*o.Stdout, in.Tail, c.key, c.secret)
-			errout, ec := safeLog(*o.Stderr, in.Tail, c.key, c.secret)
+			out, oc := safeLog(*o.Stdout, in.Tail, c.Key, c.Secret)
+			errout, ec := safeLog(*o.Stderr, in.Tail, c.Key, c.Secret)
 			data := object{"stdout": out, "stderr": errout, "truncated": oc || ec, "content_is_untrusted": true, "core_success": o.Success}
 			if o.Success == nil || !*o.Success {
 				return data, errors.New("Core log success not confirmed")
