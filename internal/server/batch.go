@@ -29,10 +29,13 @@ func batch(ctx context.Context, targets []string, f func(context.Context, string
 		go func(i int, t string) {
 			defer wg.Done()
 			v, e := f(ctx, t)
-			r.Results[i] = result{Target: t, Data: v}
+			// Failed targets never publish data, including typed nils and
+			// partial values returned alongside an error.
 			if e != nil {
-				r.Results[i].Error = e.Error()
+				r.Results[i] = result{Target: t, Error: e.Error()}
+				return
 			}
+			r.Results[i] = result{Target: t, Data: v}
 		}(i, t)
 	}
 	wg.Wait()
