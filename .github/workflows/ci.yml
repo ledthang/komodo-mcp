@@ -41,6 +41,281 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - name: Synthetic 16-target registry benchmark
+        run: |
+          set -euo pipefail
+          go test -run '^ -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
+      - name: Go vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - run: docker build --tag komodo-mcp:ci .
+      - name: Scan runtime image and generate SBOM
+        run: |
+          set -eu
+          docker save komodo-mcp:ci -o "$RUNNER_TEMP/komodo-image.tar"
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --format cyclonedx --output /scan/komodo-sbom.json
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: komodo-mcp-sbom-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/komodo-sbom.json
+          if-no-files-found: warn
+      - name: Verify example environment and pull-only Compose
+        run: |
+          set -eu
+          docker compose --env-file .env.example -f compose.prebuilt.yml config --format json |
+            jq -e '.services["komodo-mcp"] | (.build == null and
+              .image == "ghcr.io/ledthang/komodo-mcp:latest" and
+              .environment.KOMODO_ADDRESS == "https://core.example.com" and
+              .environment.KOMODO_ENABLE_WRITES == "false" and
+              (.environment | has("KOMODO_API_KEY") or has("KOMODO_API_SECRET") | not) and
+              .ports[0].host_ip == "127.0.0.1" and
+              (.ports[0].published | tostring) == "18080" and
+              .read_only == true)'
+      - name: Check Compose and locked non-root runtime
+        run: |
+          set -eu
+          KOMODO_ADDRESS=https://core.invalid docker compose -f compose.canary.yml config --quiet
+          test "$(docker image inspect --format '{{.Config.User}}' komodo-mcp:ci)" = 65532:65532
+          name="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::8080 -e KOMODO_ADDRESS=https://core.invalid -e KOMODO_LISTEN=0.0.0.0:8080 komodo-mcp:ci)"
+          trap 'docker rm -f "$name" >/dev/null' EXIT
+          addr="$(docker port "$name" 8080/tcp)"
+          curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://$addr/mcp")" = 401
+
+  prepare:
+    name: Prepare immutable multi-platform candidate
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'ledthang/komodo-mcp'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.candidate.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log in and prepare immutable candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py prepare
+      - name: Export candidate reference
+        id: candidate
+        run: |
+          set -eu
+          test -n "$PUBLISHED_REF"
+          printf 'ref=%s\n' "$PUBLISHED_REF" >> "$GITHUB_OUTPUT"
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  verify:
+    name: Verify published platform (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+      PLATFORM_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log in to read candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Verify native runtime and scan exact platform digest
+        run: bash scripts/verify-platform.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: published-platform-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/published-sbom.json
+            ${{ runner.temp }}/platform-evidence.json
+          if-no-files-found: warn
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  publish:
+    name: Finalize verified release and promote latest
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Finalize immutable version and release before promotion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py finalize
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+ -bench '^BenchmarkRegistryBatch16 -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
+      - name: Go vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      - run: docker build --tag komodo-mcp:ci .
+      - name: Scan runtime image and generate SBOM
+        run: |
+          set -eu
+          docker save komodo-mcp:ci -o "$RUNNER_TEMP/komodo-image.tar"
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --format cyclonedx --output /scan/komodo-sbom.json
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: komodo-mcp-sbom-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/komodo-sbom.json
+          if-no-files-found: warn
+      - name: Verify example environment and pull-only Compose
+        run: |
+          set -eu
+          docker compose --env-file .env.example -f compose.prebuilt.yml config --format json |
+            jq -e '.services["komodo-mcp"] | (.build == null and
+              .image == "ghcr.io/ledthang/komodo-mcp:latest" and
+              .environment.KOMODO_ADDRESS == "https://core.example.com" and
+              .environment.KOMODO_ENABLE_WRITES == "false" and
+              (.environment | has("KOMODO_API_KEY") or has("KOMODO_API_SECRET") | not) and
+              .ports[0].host_ip == "127.0.0.1" and
+              (.ports[0].published | tostring) == "18080" and
+              .read_only == true)'
+      - name: Check Compose and locked non-root runtime
+        run: |
+          set -eu
+          KOMODO_ADDRESS=https://core.invalid docker compose -f compose.canary.yml config --quiet
+          test "$(docker image inspect --format '{{.Config.User}}' komodo-mcp:ci)" = 65532:65532
+          name="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::8080 -e KOMODO_ADDRESS=https://core.invalid -e KOMODO_LISTEN=0.0.0.0:8080 komodo-mcp:ci)"
+          trap 'docker rm -f "$name" >/dev/null' EXIT
+          addr="$(docker port "$name" 8080/tcp)"
+          curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://$addr/mcp")" = 401
+
+  prepare:
+    name: Prepare immutable multi-platform candidate
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'ledthang/komodo-mcp'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.candidate.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log in and prepare immutable candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py prepare
+      - name: Export candidate reference
+        id: candidate
+        run: |
+          set -eu
+          test -n "$PUBLISHED_REF"
+          printf 'ref=%s\n' "$PUBLISHED_REF" >> "$GITHUB_OUTPUT"
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  verify:
+    name: Verify published platform (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+      PLATFORM_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log in to read candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Verify native runtime and scan exact platform digest
+        run: bash scripts/verify-platform.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: published-platform-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/published-sbom.json
+            ${{ runner.temp }}/platform-evidence.json
+          if-no-files-found: warn
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  publish:
+    name: Finalize verified release and promote latest
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Finalize immutable version and release before promotion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py finalize
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+ -benchtime=10x -count=3 -benchmem ./internal/registry | tee "$RUNNER_TEMP/registry-benchmark.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: registry-benchmark-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/registry-benchmark.txt
+          if-no-files-found: error
       - run: go build -trimpath -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
       - name: Go vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
