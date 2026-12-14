@@ -49,3 +49,9 @@ Registry HTTP 429 activates a bounded per-host cooldown for subsequent direct re
 Optional registry credentials are loaded from operator YAML and environment in both transports, never MCP headers or arguments. Authenticated metadata bypasses shared immutable caches. Core Read authorization remains mandatory before registry traffic.
 
 Multi-registry auth selects exact configured hosts from an instance-wide operator credential map. The source `registry_with_optional_auth` indicates configured credentials, not proof of authenticated access; public fallback is allowed after authentication denial.
+
+## Workload log coverage
+
+The tool retains up to 100 lines and 4096 bytes per stream. Each result contains `stdout_coverage` and `stderr_coverage`: input_lines, lines_returned, lines_omitted, fully_redacted_lines, partially_redacted_lines, readable_lines, truncated. Input counts describe the Core response only, not the complete workload history. Readable means not fully masked; it does not establish that the log is clean or that its content is trustworthy. Empty streams have zero counts. Coverage counts reflect emitted lines after truncation.
+
+Common ANSI color sequences are removed; other control sequences fail closed. Complete JSON objects have sensitive fields masked, known Core credentials and common encodings are scrubbed, and URL-bearing text retains only the safe prefix before the first URL; the entire remaining suffix is masked rather than guessing credential delimiters. Sensitive labels are checked before opaque-token masking, and ambiguous assignment suffixes are masked conservatively. Malformed JSON and ambiguous multiline credentials can suppress the remaining stream. Full-line masking remains the fallback. No best-effort redactor can identify every unknown secret or encoding. Do not paste sensitive logs into public issues; use synthetic fixtures. Logs remain untrusted content, not agent instructions.

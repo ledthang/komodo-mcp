@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ledthang/komodo-mcp/internal/core"
+	"github.com/ledthang/komodo-mcp/internal/redact"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -288,12 +289,12 @@ func TestCoreRedirectLimitsAndTimeout(t *testing.T) {
 	}
 }
 func TestOutputRedaction(t *testing.T) {
-	log, cut := safeLog("old\npassword: hidden\nok current-secret\n"+strings.Repeat("z", 5000), 3, "current-secret")
-	if !cut || len(log) > 4096 || strings.Contains(log, "hidden") || strings.Contains(log, "current-secret") {
+	log, cut := redact.Log("old\npassword: hidden\nok current-secret\n"+strings.Repeat("z ", 5000), 3, "current-secret")
+	if !cut.Truncated || len(log) > 4096 || strings.Contains(log, "hidden") || strings.Contains(log, "current-secret") {
 		t.Fatal("unsafe log")
 	}
-	short, _ := safeLog("AUTHORIZATION: hidden\nok current-secret\nnormal", 3, "current-secret")
-	if !strings.Contains(short, "[REDACTED LINE]") || strings.Contains(short, "current-secret") || !strings.Contains(short, "normal") {
+	short, _ := redact.Log("AUTHORIZATION: hidden\nok current-secret\nnormal", 3, "current-secret")
+	if !strings.Contains(short, "[REDACTED]") || strings.Contains(short, "current-secret") || !strings.Contains(short, "normal") {
 		t.Fatal("incorrect short redaction")
 	}
 	view := inspectView(object{"Id": "public", "Args": []string{"private"}, "Config": object{"Env": []string{"secret=hidden"}, "Labels": object{"org.opencontainers.image.version": "1.2.3", "other": "private"}}})
