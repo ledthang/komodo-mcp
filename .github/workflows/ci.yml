@@ -44,7 +44,13 @@ jobs:
       - name: Synthetic 16-target registry benchmark
         run: |
           set -euo pipefail
-          go test -run '^ -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
+          go test -run '^$' -bench '^BenchmarkRegistryBatch16$' -benchtime=10x -count=3 -benchmem ./internal/registry | tee "$RUNNER_TEMP/registry-benchmark.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: registry-benchmark-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/registry-benchmark.txt
+          if-no-files-found: error
+      - run: go build -trimpath -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
       - name: Go vulnerability scan
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
       - run: docker build --tag komodo-mcp:ci .
