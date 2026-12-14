@@ -99,18 +99,30 @@ func sanitizeText(s string, secrets []string) (string, bool) {
 	if unsafeControl(s) {
 		return full, false
 	}
+	// Scrub the whole line before dividing it into structural components.
+	// If scrubbing changes an assignment, its boundaries are ambiguous.
+	scrubbed := replaceKnown(s, secrets)
+	if scrubbed != s && assignment.MatchString(s) {
+		return full, false
+	}
+	s = scrubbed
 	if loc := assignment.FindStringIndex(s); loc != nil {
 		prefix := maskValues(s[:loc[0]], secrets)
 		if sensitive.MatchString(prefix) || strings.Contains(prefix, "://") {
 			return full, false
 		}
-		return prefix + replaceKnown(s[loc[0]:loc[1]], secrets) + mask, true
+		return prefix + s[loc[0]:loc[1]] + mask, true
 	}
 	s = maskValues(s, secrets)
 	if strings.Contains(s, "://") || sensitive.MatchString(s) {
 		return full, false
 	}
 	return s, true
+}
+
+// A credential label can describe a sibling value, not just its own field.
+func sensitiveLabel(s string) bool {
+	return sensitive.MatchString(s) || strings.EqualFold(s, "auth") || strings.EqualFold(s, "session") || strings.EqualFold(s, "key")
 }
 
 // Only complete JSON objects with ordinary field names are accepted.
@@ -120,11 +132,23 @@ func sanitizeJSON(v any, secrets []string, depth int) (any, bool) {
 	}
 	switch x := v.(type) {
 	case map[string]any:
+		// Fail closed for name/value, key/value and other credential records.
+		// Do this before mutating any field, independent of map iteration order.
+		for k, value := range x {
+			if label, ok := value.(string); ok {
+				switch strings.ToLower(k) {
+				case "name", "key", "header", "field", "label", "property", "setting", "type":
+					if sensitiveLabel(label) || replaceKnown(label, secrets) != label {
+						return full, true
+					}
+				}
+			}
+		}
 		for k, value := range x {
 			if !jsonKey.MatchString(k) || replaceKnown(k, secrets) != k || opaque.MatchString(k) {
 				return nil, false
 			}
-			if sensitive.MatchString(k) || strings.EqualFold(k, "auth") || strings.EqualFold(k, "session") || strings.EqualFold(k, "key") {
+			if sensitiveLabel(k) {
 				x[k] = mask
 				continue
 			}
@@ -136,6 +160,12 @@ func sanitizeJSON(v any, secrets []string, depth int) (any, bool) {
 		}
 		return x, true
 	case []any:
+		// Header pairs may also be represented as arrays.
+		for _, value := range x {
+			if label, ok := value.(string); ok && (sensitiveLabel(label) || replaceKnown(label, secrets) != label) {
+				return full, true
+			}
+		}
 		for i, value := range x {
 			safe, ok := sanitizeJSON(value, secrets, depth+1)
 			if !ok {
@@ -147,6 +177,11 @@ func sanitizeJSON(v any, secrets []string, depth int) (any, bool) {
 	case string:
 		s, _ := sanitizeText(x, secrets)
 		return s, true
+	case json.Number:
+		if replaceKnown(x.String(), secrets) != x.String() {
+			return mask, true
+		}
+		return x, true
 	default:
 		return v, true
 	}
@@ -183,12 +218,17 @@ func Log(raw string, tail int, credentials ...string) (string, Coverage) {
 			continuation = false
 			if strings.HasPrefix(trim, "{") || strings.HasPrefix(trim, "[{") || strings.HasPrefix(trim, "[\"") {
 				var obj map[string]any
-				if json.Unmarshal([]byte(trim), &obj) != nil || obj == nil {
+				decoder := json.NewDecoder(strings.NewReader(trim))
+				decoder.UseNumber()
+				if !json.Valid([]byte(trim)) || decoder.Decode(&obj) != nil || obj == nil {
 					blocked = true
 				} else if v, ok := sanitizeJSON(obj, secrets, 0); ok {
 					b, err := json.Marshal(v)
 					if err == nil {
-						safe = line{text: replaceKnown(prefix+string(b), secrets)}
+						candidate := prefix + string(b)
+						if replaceKnown(candidate, secrets) == candidate {
+							safe = line{text: candidate}
+						}
 					}
 				}
 			} else if loc := assignment.FindStringIndex(s); loc != nil {
@@ -205,6 +245,10 @@ func Log(raw string, tail int, credentials ...string) (string, Coverage) {
 			} else if sensitive.MatchString(trim) && (strings.HasSuffix(trim, ":") || strings.HasSuffix(trim, "=") || len(strings.Fields(trim)) == 1) {
 				blocked = true
 			}
+		}
+		// Check the final assembled line as well, including JSON structure.
+		if replaceKnown(safe.text, secrets) != safe.text {
+			safe = line{text: full, kind: 2}
 		}
 		if safe.text == full {
 			safe.kind = 2

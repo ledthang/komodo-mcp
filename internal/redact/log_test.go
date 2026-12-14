@@ -83,3 +83,49 @@ func TestBoundsAndCoverage(t *testing.T) {
 		t.Fatal("invalid wire metadata")
 	}
 }
+
+func TestAssignmentCredentialOverlap(t *testing.T) {
+	for _, fixture := range []struct {
+		raw    string
+		secret string
+	}{
+		{"fixture-token=value", "fixture-token"},
+		{"prefix-token=value", "prefix-token="},
+		{"before password: hidden", "before password"},
+	} {
+		got, _ := Log(fixture.raw, 100, fixture.secret)
+		if strings.Contains(got, fixture.secret) || strings.Contains(got, "hidden") || strings.Contains(got, "=value") {
+			t.Fatal("credential or associated value leaked")
+		}
+	}
+}
+
+func TestJSONCredentialRecords(t *testing.T) {
+	for _, raw := range []string{
+		"{\"headers\":[{\"name\":\"Cookie\",\"value\":\"sid=fixture-value\"}],\"level\":\"error\"}",
+		"{\"key\":\"password\",\"value\":\"fixture-value\",\"level\":\"error\"}",
+		"{\"headers\":[[\"Authorization\",\"fixture-value\"]],\"level\":\"error\"}",
+		"{\"header\":\"X-Api-Key\",\"data\":\"fixture-value\"}",
+		"{\"name\":\"fixture-label\",\"value\":\"fixture-value\"}",
+	} {
+		got, _ := Log(raw, 100, "fixture-label")
+		if strings.Contains(got, "fixture-value") || strings.Contains(got, "fixture-label") {
+			t.Fatal("associated credential leaked")
+		}
+	}
+	got, _ := Log("{\"headers\":[{\"name\":\"Accept\",\"value\":\"application/json\"}],\"level\":\"error\"}", 100)
+	if !strings.Contains(got, "application/json") || !strings.Contains(got, "error") {
+		t.Fatal("ordinary header context lost")
+	}
+}
+
+func TestJSONExactNumbers(t *testing.T) {
+	got, _ := Log("{\"request_id\":9007199254740993,\"pin\":1234567890123456789}", 100, "1234567890123456789")
+	if !json.Valid([]byte(got)) || !strings.Contains(got, "9007199254740993") || strings.Contains(got, "1234567890123456789") || !strings.Contains(got, mask) {
+		t.Fatal("numeric credential or identifier mishandled")
+	}
+	got, _ = Log("{\"request_id\":9007199254740993} trailing", 100)
+	if got != full {
+		t.Fatal("accepted malformed JSON")
+	}
+}
