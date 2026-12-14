@@ -23,7 +23,7 @@ var (
 	sgr        = regexp.MustCompile("\\x1b\\[[0-9;:]*m")
 	sensitive  = regexp.MustCompile("(?i)authorization|password|passwd|token|secret|api[_-]?key|cookie|credential|private[ _-]?key|passphrase|access[_-]?key|session[_-]?id|signature|connection[_-]?string|bearer|basic[ ]+[a-z0-9+/=]+")
 	assignment = regexp.MustCompile("(?i)\\b(?:x-api-key|x-api-secret|authorization|proxy-authorization|password|passwd|(?:access|refresh|auth)[_-]?token|token|(?:client[_-]?)?secret|api[_-]?key|(?:set-)?cookie|credential|private[ _-]?key|passphrase|access[_-]?key|session[_-]?id|signature|connection[_-]?string|auth|session)\\s*[:=]\\s*")
-	urlPattern = regexp.MustCompile("[A-Za-z][A-Za-z0-9+.-]*://[^\\s<>\"']*")
+	urlPattern = regexp.MustCompile("[A-Za-z][A-Za-z0-9+.-]*://")
 	opaque     = regexp.MustCompile("[A-Za-z0-9_+/-]{32,}={0,2}")
 	jwt        = regexp.MustCompile("[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
 	jsonKey    = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
@@ -87,37 +87,46 @@ func unsafeControl(s string) bool {
 	return false
 }
 
-func maskValues(s string, secrets []string) string {
-	s = replaceKnown(s, secrets)
-	s = urlPattern.ReplaceAllString(s, "[REDACTED URL]")
+func maskValues(s string) string {
 	s = jwt.ReplaceAllString(s, mask)
 	return opaque.ReplaceAllString(s, mask)
 }
 
-// Mask an assignment's entire suffix rather than guessing a value delimiter.
+// Mask the entire suffix after a recognized URL or assignment. Delimiters
+// inside credentials (including quotes) are not trustworthy boundaries.
 func sanitizeText(s string, secrets []string) (string, bool) {
 	if unsafeControl(s) {
 		return full, false
 	}
-	// Scrub the whole line before dividing it into structural components.
-	// If scrubbing changes an assignment, its boundaries are ambiguous.
+	// Inspect the original assignment and URL before any replacement can
+	// destroy their labels or delimiters.
 	scrubbed := replaceKnown(s, secrets)
-	if scrubbed != s && assignment.MatchString(s) {
+	if scrubbed != s && (assignment.MatchString(s) || sensitive.MatchString(s) && strings.ContainsAny(s, ":=") || strings.Contains(s, "://")) {
 		return full, false
 	}
 	s = scrubbed
-	if loc := assignment.FindStringIndex(s); loc != nil {
-		prefix := maskValues(s[:loc[0]], secrets)
+	a := assignment.FindStringIndex(s)
+	u := urlPattern.FindStringIndex(s)
+	if u != nil && (a == nil || u[0] < a[0]) {
+		prefix := s[:u[0]]
 		if sensitive.MatchString(prefix) || strings.Contains(prefix, "://") {
 			return full, false
 		}
-		return prefix + s[loc[0]:loc[1]] + mask, true
+		return maskValues(prefix) + "[REDACTED URL]", true
 	}
-	s = maskValues(s, secrets)
+	if a != nil {
+		prefix := s[:a[0]]
+		if sensitive.MatchString(prefix) || strings.Contains(prefix, "://") {
+			return full, false
+		}
+		return maskValues(prefix) + s[a[0]:a[1]] + mask, true
+	}
+	// Never let opaque token substitution erase a sensitive label while
+	// leaving its associated value in the returned text.
 	if strings.Contains(s, "://") || sensitive.MatchString(s) {
 		return full, false
 	}
-	return s, true
+	return maskValues(s), true
 }
 
 // A credential label can describe a sibling value, not just its own field.

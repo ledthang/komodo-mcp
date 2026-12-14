@@ -129,3 +129,39 @@ func TestJSONExactNumbers(t *testing.T) {
 		t.Fatal("accepted malformed JSON")
 	}
 }
+
+func TestSensitiveLabelBeforeOpaqueMasking(t *testing.T) {
+	for _, raw := range []string{
+		"SPRING_DATASOURCE_HIKARI_PASSWORD=fixture-value",
+		"APPLICATION_HTTP_AUTHORIZATION=fixture-value",
+		"long_application_configuration_secret=fixture-value",
+		"password_before_other_header Authorization: fixture-value",
+		"APPLICATION_HTTP_COOKIE=fixture-value",
+		"{\"message\":\"SPRING_DATASOURCE_HIKARI_PASSWORD=fixture-value\",\"level\":\"error\"}",
+	} {
+		got, _ := Log(raw, 100)
+		if strings.Contains(got, "fixture-value") {
+			t.Fatal("sensitive assignment value leaked")
+		}
+	}
+}
+
+func TestURLSuffixMaskedWithoutGuessingBoundaries(t *testing.T) {
+	for _, raw := range []string{
+		"connect postgres://user:prefix'fixture-value@example.invalid/db",
+		"connect postgres://user:prefix\"fixture-value@example.invalid/db",
+		"connect postgres://user:prefix fixture-value@example.invalid/db",
+		"connect https://example.invalid/path?token=fixture-value",
+		"connect https://example.invalid/path?name=fixture-value",
+		"connect https://example.invalid/path#fixture-value",
+	} {
+		got, _ := Log(raw, 100)
+		if strings.Contains(got, "fixture-value") || !strings.Contains(got, "connect [REDACTED URL]") {
+			t.Fatal("URL suffix leaked or context lost")
+		}
+	}
+	got, _ := Log("ERROR password: postgres://user:fixture-value@example.invalid/db", 100)
+	if strings.Contains(got, "fixture-value") || !strings.Contains(got, "ERROR password:") {
+		t.Fatal("assignment containing URL mishandled")
+	}
+}
