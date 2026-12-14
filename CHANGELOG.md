@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+- Preserve diagnostic context in bounded workload logs using conservative value masking and ANSI color removal.
+- Add per-stream redaction and truncation coverage metadata; retain fail-closed behavior for ambiguous input.
+
 ## 0.6.1
 
 - Separate Core RPC transport and startup configuration from MCP handlers.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ledthang/komodo-mcp/internal/core"
+	"github.com/ledthang/komodo-mcp/internal/redact"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -263,47 +264,15 @@ func addAuditTools(s *mcp.Server, c core.Client) {
 			if o.Stdout == nil || o.Stderr == nil {
 				return nil, errors.New("invalid Core log result")
 			}
-			out, oc := safeLog(*o.Stdout, in.Tail, c.Key, c.Secret)
-			errout, ec := safeLog(*o.Stderr, in.Tail, c.Key, c.Secret)
-			data := object{"stdout": out, "stderr": errout, "truncated": oc || ec, "content_is_untrusted": true, "core_success": o.Success}
+			out, oc := redact.Log(*o.Stdout, in.Tail, c.Key, c.Secret)
+			errout, ec := redact.Log(*o.Stderr, in.Tail, c.Key, c.Secret)
+			data := object{"stdout": out, "stderr": errout, "truncated": oc.Truncated || ec.Truncated, "stdout_coverage": oc, "stderr_coverage": ec, "content_is_untrusted": true, "core_success": o.Success}
 			if o.Success == nil || !*o.Success {
 				return data, errors.New("Core log success not confirmed")
 			}
 			return data, nil
 		}), nil
 	})
-}
-
-func safeLog(v string, lines int, secrets ...string) (string, bool) {
-	for _, s := range secrets {
-		if s != "" {
-			v = strings.ReplaceAll(v, s, "[REDACTED]")
-		}
-	}
-	parts := strings.Split(strings.TrimSuffix(v, "\n"), "\n")
-	cut := len(parts) > lines
-	if cut {
-		parts = parts[len(parts)-lines:]
-	}
-	for i, line := range parts {
-		if strings.ContainsAny(line, "\x1b\x00\r") {
-			parts[i] = "[REDACTED LINE]"
-			continue
-		}
-		s := strings.ToLower(line)
-		for _, k := range []string{"authorization", "password", "passwd", "token", "secret", "api_key", "api-key", "cookie", "credential", "private key", "://"} {
-			if strings.Contains(s, k) {
-				parts[i] = "[REDACTED LINE]"
-				break
-			}
-		}
-	}
-	v = strings.Join(parts, "\n")
-	if len(v) > 4096 {
-		v = strings.ToValidUTF8(v[len(v)-4096:], "")
-		cut = true
-	}
-	return v, cut
 }
 
 // Counts are deliberately page-local, using observed states rather than
