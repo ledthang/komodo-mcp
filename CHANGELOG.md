@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- Reuse existing commit/version image digests on release retry; reject conflicting immutable artifacts and publish the release before promoting latest.
+- Pin CI actions and the vulnerability scanner by verified digest; add synthetic release recovery tests.
+
 ## 0.6.2
 
 - Preserve diagnostic context in bounded workload logs using conservative value masking and ANSI color removal.
