@@ -200,7 +200,7 @@ class Release:
             run("gh", "release", "create", self.tag, "--repo", self.repo,
                 "--target", self.sha, "--title", self.tag,
                 "--notes", "Verified multi-platform image: " + self.ref(digest) +
-                ". AMD64 runtime and exact image scan passed; ARM64 acceptance tracked separately.")
+                ". Native AMD64 and ARM64 runtime smoke tests and exact platform vulnerability scans passed.")
         release = self.github_release()
         require(release is not None, "release not visible after publication")
         validate_release(release, self.source_sha(), self.sha, self.image, digest)

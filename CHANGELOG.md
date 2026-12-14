@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.4
+
+- Run CI natively on AMD64 and ARM64; require both published child manifests to pass runtime, identity and vulnerability gates before release promotion.
+- Retain per-platform SBOM and immutable digest evidence, with workflow-level publication serialization.
+
 ## 0.6.3
 
 - Reuse existing commit/version image digests on release retry; reject conflicting immutable artifacts and publish the release before promoting latest.

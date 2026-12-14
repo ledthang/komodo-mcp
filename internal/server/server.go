@@ -20,7 +20,7 @@ type actionInput struct {
 	Services []string `json:"services,omitempty"`
 }
 
-var Version = "0.6.3-dev"
+var Version = "0.6.4-dev"
 
 func server(c core.Client) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "komodo-mcp", Version: Version}, nil)
