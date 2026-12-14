@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.6
+
+- Reconcile production tool contracts, registry evidence and verification guidance; correct legacy documentation links. No tool behavior changes.
+
 ## 0.6.5
 
 - Apply registry host cooldown to config-blob CDN redirects and normalize HTTPS default-port/case aliases.

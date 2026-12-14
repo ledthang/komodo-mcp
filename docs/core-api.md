@@ -29,9 +29,10 @@ All Core RPCs below use `POST /read`.
 | `stack_services` | `ListStackServices` | Adapter fan-out for 1–20 named stacks; one Core RPC per stack. |
 | `image_inventory` | `ListAllStackServices` (stack), `ListDeployments` (deployment) | One Core call per page. Standalone deployments use a Core image summary, not runtime inspection. |
 | `image_updates` | `ListStacks` + `ListDeployments` | Two Core calls per page. Reads cached hints only; no registry lookup or pull. |
-| `image_registry_check` | `ListStackServices`, then HTTPS registry metadata | Optional, one exact readable stack service and platform. Anonymous requests to configured public or explicitly trusted registries; no Core credentials or image pulls. |
+| `image_registry_check` | `ListStackServices`, then HTTPS registry metadata | Optional, one exact readable stack service and platform. Anonymous or operator-configured host-bound registry authentication; no Core credentials or image pulls. |
 | `workload_logs` | `GetStackLog` or `GetDeploymentLog` | Adapter fan-out for 1–4 targets, one RPC per target, tail 1–100. A stack target selects one service. |
 | `container_inspect` | `InspectStackContainer` or `InspectDeploymentContainer` | One exact target. Results are allowlisted, not raw Docker inspect data. |
+| `maintenance_verify` | `InspectStackContainer` or `InspectDeploymentContainer` | One exact target; compare approved config ID and Docker health, no application probe. |
 | `resource_get` | `GetServer`, `GetStack` or `GetDeployment` | One resource; compact projection. |
 | `resource_config_get` | `GetStack` or `GetDeployment` | One resource; exposes only send_alerts and poll_for_updates. |
 | `server_metrics` | `GetSystemStats` | One server; cached metrics. |
@@ -47,9 +48,9 @@ All mutations require `KOMODO_ENABLE_WRITES=true` and a Core identity authorized
 
 | MCP tool | Core route | Core RPC | Scope |
 |---|---|---|---|
-| `stack_action` | `/execute` | `StartStack`, `StopStack`, `RestartStack`, `DeployStack` | One stack; optional exact Compose services (not Swarm). |
+| `stack_action` | `/execute` | `StartStack`, `StopStack`, `RestartStack`, `DeployStack` | One stack; optional exact Compose services (not Swarm), with an additional GetStack Read check. |
 | `deployment_action` | `/execute` | `StartDeployment`, `StopDeployment`, `RestartDeployment`, `Deploy` | One deployment. |
-| `stack_pull` | `/execute` | `PullStack` | Explicit image pull for one stack, optionally exact services; not used by audit tools. |
+| `stack_pull` | `/execute` | `PullStack` | Explicit image pull for one stack, optionally exact Compose services with an additional GetStack Read check; not used by audit tools. |
 | `job_action` | `/execute` | `RunBuild` or `PullRepo` | One existing build or repo, not arbitrary scripts. |
 | `resource_config_update` | `/write` | `UpdateStack` or `UpdateDeployment` | One resource; only send_alerts and poll_for_updates; no redeploy. |
 | `resource_create` | `/write` | `CreateStack` or `CreateDeployment` | One unassigned resource record; does not deploy. |
@@ -58,6 +59,6 @@ All mutations require `KOMODO_ENABLE_WRITES=true` and a Core identity authorized
 
 - Native bulk lowers both MCP and Core call counts. `ListAllStackServices` supports `stacks`, `tags`, `terms` and `state` filters in [Core 2.3.4](https://github.com/moghtech/komodo/blob/v2.3.4/client/core/rs/src/api/read/stack.rs). The adapter currently uses page/limit for bulk runtime inventory, not these filters.
 - Adapter fan-out lowers MCP call count but still sends one Core RPC per target; the adapter bounds concurrent upstream calls. A full page can mean there are more results. Keep page size fixed and follow `possibly_more`.
-- For update audits, separate Core's cached hint, a running image ID, the registry's platform manifest digest and the application version. One does not establish the others. Registry and OCI inspection support bounded batches as well as single-target requests. Follow the [deployment checklist](DEPLOY-CHECKLIST.md) to verify live coverage, request counts and permissions before switching clients.
+- For update audits, separate Core's cached hint, a running image ID, the registry's platform manifest digest and the application version. One does not establish the others. Registry and OCI inspection support bounded batches as well as single-target requests. Follow the [deployment checklist](verification.md) to verify live coverage, request counts and permissions before switching clients.
 
-Implementation: [RPC transport and entry points](main.go), [audit tools](audit.go), [resource operations](tools_extra.go), [registry evidence](registry.go).
+Implementation: [RPC transport](../internal/core/client.go), [entry point](../cmd/komodo-mcp/main.go), [audit tools](../internal/server/audit.go), [resource operations](../internal/server/tools_extra.go), [registry evidence](../internal/registry/evidence.go).

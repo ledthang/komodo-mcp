@@ -40,6 +40,9 @@ The example uses a non-root, read-only container bound to loopback. Registry che
 | [Tool reference](docs/tools.md) | Permissions, operations, limits and result semantics |
 | [Security](docs/security.md) | Trust boundaries and credential handling |
 | [Troubleshooting](docs/troubleshooting.md) | Common errors and safe diagnostics |
+| [Core API mapping](docs/core-api.md) | RPCs, permissions and fan-out |
+| [Verification checklist](docs/verification.md) | Canary, scoped identities and rollout evidence |
+| [Roadmap](ROADMAP.md) | Implemented capabilities and issue tracking |
 | [Contributing](CONTRIBUTING.md) | Build, tests and architecture |
 | [Changelog](CHANGELOG.md) | Release changes |
 

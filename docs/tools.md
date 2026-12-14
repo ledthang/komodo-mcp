@@ -2,13 +2,13 @@
 
 See the [Komodo Core API mapping](core-api.md) for RPCs, routing, and which tools batch natively versus fan out.
 
-Core is authoritative for resource and group permissions. The following tools are implemented; availability depends on process configuration and caller grants. Live permission matrices are deployment-specific.
+Core is authoritative for resource and group permissions. The following 25 tools are implemented: 17 standard read-only tools, 2 optional registry read-only tools and 6 opt-in mutation tools. Availability depends on process configuration and caller grants. Live permission matrices are deployment-specific.
 
 | Tool | Permission | Purpose |
 |---|---|---|
 | inventory | Read per resource | Paginated server/stack/deployment inventory |
 | stack_services | Read | Batch service state and image references |
-| stack_action | Execute on stack | Explicit start/stop/restart/deploy |
+| stack_action | Execute on stack | Explicit start/stop/restart/deploy; selective Compose services also require Read |
 | capabilities | Authenticated caller | Describe supported features and limits; no privileged permission enumeration |
 | resource_get | Read on target | Compact details for named resources |
 | fleet_health | Read per resource | Page-local observed state counts and unknown count; no global aggregate |
@@ -30,21 +30,22 @@ Core is authoritative for resource and group permissions. The following tools ar
 | container_inspect_batch | Inspect per target | 1–12 exact targets, partial results |
 | server_metrics_batch | Read per server | 1–12 servers, partial results |
 | image_registry_check_batch | Read per stack | 1–16 exact service/platform checks, no pulls |
-
 | maintenance_verify | Inspect on target | Compare approved image config digest with running container and Docker health |
 
 ## Contracts
 
-- Independent endpoint calls and partial results; denial of enrichment must not prevent basic inventory.
+- Independent endpoint calls and partial results; denial of enrichment must not prevent basic inventory. Failed batch targets return an error without data; successful targets remain available in input order. `complete` means no target error, not fresh or conclusive evidence.
 - Empty permission-filtered lists do not establish global absence. Explicit unknown, stale, denied (when Core provides evidence), unavailable and error states.
 - No mandatory permission discovery, no admin key, no unscoped cache. HTTP credentials supplied per request; stdio uses process credentials.
 - All mutation tools are opt-in via KOMODO_ENABLE_WRITES=true, single-target and annotated as mutating; no write batching.
 - Bounded targets, concurrency, response size, deadlines and pagination. Preserve stable resource IDs and timestamps.
 - No delete, prune, terminal, arbitrary RPC, arbitrary shell, plaintext secret export or user/permission administration are exposed.
 
-`maintenance_verify` compares an explicitly approved OCI config digest against Docker's running image ID and reports Docker health, never application readiness. Registry checks expose config IDs when supported version evidence is verified. Pin the manifest digest in the deployment source of truth before deploying for strict integrity. Registry caches are bounded, anonymous, digest-only and TTL-limited; mutable tags and Core authorization are always checked fresh.
+`maintenance_verify` compares an explicitly approved OCI config digest against Docker's running image ID and reports Docker health, never application readiness. `application_ready` remains null. `docker_verified` means matching image ID, running without OOM and healthy Docker healthcheck; `running_health_unknown`, `starting`, `runtime_failed`, `image_mismatch` and `unknown` must not be treated as application readiness. Registry checks expose config IDs when supported version evidence is verified. Pin the manifest digest in the deployment source of truth before deploying for strict integrity. Registry caches are bounded, anonymous, digest-only and TTL-limited; mutable tags and Core authorization are always checked fresh.
 
-Registry HTTP 429 activates a bounded per-host cooldown for subsequent direct registry/token requests. Cooldown results are unknown, not current. No automatic retries or quota bypass; mutable tags remain uncached.
+Registry HTTP 429 activates a bounded per-host cooldown for subsequent registry, token or config-blob CDN requests. Cooldown results are unknown, not current. No automatic retry of HTTP 429 or quota bypass; mutable tags remain uncached. See [request budgets and cache limits](configuration.md#registry-request-budgets) for host-wide suppression, concurrency and cancellation tradeoffs.
+
+Registry status is `same_content`, `different_content` or `unknown`. It compares registry and Core-recorded manifest evidence for the requested platform, not the running container or newest upstream release. A digest-pinned reference is not a mutable-tag update check. Compare manifest and config digests only within their respective types; unavailable or incomparable evidence is unknown. A different digest does not necessarily imply a newer application version.
 
 Optional registry credentials are loaded from operator YAML and environment in both transports, never MCP headers or arguments. Authenticated metadata bypasses shared immutable caches. Core Read authorization remains mandatory before registry traffic.
 
