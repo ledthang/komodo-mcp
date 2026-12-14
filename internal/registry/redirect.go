@@ -23,6 +23,10 @@ func followConfigRedirects(ctx context.Context, res *http.Response, origin strin
 		},
 	}
 	defer client.CloseIdleConnections()
+	return followConfigRedirectsWithClient(ctx, res, origin, client)
+}
+
+func followConfigRedirectsWithClient(ctx context.Context, res *http.Response, origin string, client *http.Client) (*http.Response, error) {
 	base, err := url.Parse(origin)
 	if err != nil {
 		res.Body.Close()
@@ -42,10 +46,16 @@ func followConfigRedirects(ctx context.Context, res *http.Response, origin strin
 		if err != nil {
 			return nil, errors.New("invalid blob redirect request")
 		}
+		if err := registryCooldowns.check(next.Host, time.Now()); err != nil {
+			return nil, err
+		}
 		req.Header.Set("Accept", "application/octet-stream")
 		res, err = client.Do(req)
 		if err != nil {
 			return nil, redirectDiagnostic(err)
+		}
+		if res.StatusCode == http.StatusTooManyRequests {
+			registryCooldowns.record(next.Host, res.Header.Get("Retry-After"), time.Now())
 		}
 		base = next
 	}

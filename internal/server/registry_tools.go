@@ -53,7 +53,11 @@ type registryBatchInput struct {
 	Targets []registryInput `json:"targets"`
 }
 
-func registryCheckOne(ctx context.Context, c core.Client, probe registry.Client, in registryInput) (object, error) {
+type registryProbe interface {
+	Check(context.Context, map[string]any, registry.Platform) (map[string]any, error)
+}
+
+func registryCheckOne(ctx context.Context, c core.Client, probe registryProbe, in registryInput) (object, error) {
 	if !validTarget(in.Stack) || !validTarget(in.Service) || !registry.ValidPlatformPart(in.OS) || !registry.ValidPlatformPart(in.Architecture) || (in.Variant != "" && !registry.ValidPlatformPart(in.Variant)) {
 		return nil, errors.New("provide an exact stack/service and valid os/architecture")
 	}

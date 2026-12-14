@@ -48,6 +48,10 @@ func (c Client) Check(ctx context.Context, row map[string]any, platformInput Pla
 		out["reason"] = "registry batch deadline reached before slot available"
 		return out, nil
 	}
+	if ctx.Err() != nil {
+		out["reason"] = "registry batch canceled before probe"
+		return out, nil
+	}
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < time.Second {
 		out["reason"] = "insufficient registry batch deadline"
 		return out, nil

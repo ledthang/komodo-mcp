@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -26,7 +27,13 @@ func cooldownDuration(header string, now time.Time) time.Duration {
 	return max(time.Second, min(delay, 15*time.Minute))
 }
 
+// HTTPS default port and hostname case must not bypass suppression.
+func cooldownHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ":443")
+}
+
 func (c *cooldownTable) record(host, header string, now time.Time) {
+	host = cooldownHost(host)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.until == nil {
@@ -47,6 +54,7 @@ func (c *cooldownTable) record(host, header string, now time.Time) {
 }
 
 func (c *cooldownTable) check(host string, now time.Time) error {
+	host = cooldownHost(host)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if expiry := c.until[host]; expiry.After(now) {

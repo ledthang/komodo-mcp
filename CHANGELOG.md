@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5
+
+- Apply registry host cooldown to config-blob CDN redirects and normalize HTTPS default-port/case aliases.
+- Avoid starting registry probes after cancellation; add concurrent 16-target stress, cache, authorization and reproducible benchmark coverage.
+
 ## 0.6.4
 
 - Run CI natively on AMD64 and ARM64; require both published child manifests to pass runtime, identity and vulnerability gates before release promotion.
