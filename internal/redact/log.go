@@ -20,25 +20,25 @@ const (
 )
 
 var (
-	sgr = regexp.MustCompile("\\x1b\\[[0-9;:]*m")
-	sensitive = regexp.MustCompile("(?i)authorization|password|passwd|token|secret|api[_-]?key|cookie|credential|private[ _-]?key|bearer|basic[ ]+[a-z0-9+/=]+")
-	assignment = regexp.MustCompile("(?i)\\b(?:x-api-key|x-api-secret|authorization|proxy-authorization|password|passwd|(?:access|refresh|auth)[_-]?token|token|(?:client[_-]?)?secret|api[_-]?key|(?:set-)?cookie|credential|private[ _-]?key)\\s*[:=]\\s*")
+	sgr        = regexp.MustCompile("\\x1b\\[[0-9;:]*m")
+	sensitive  = regexp.MustCompile("(?i)authorization|password|passwd|token|secret|api[_-]?key|cookie|credential|private[ _-]?key|passphrase|access[_-]?key|session[_-]?id|signature|connection[_-]?string|bearer|basic[ ]+[a-z0-9+/=]+")
+	assignment = regexp.MustCompile("(?i)\\b(?:x-api-key|x-api-secret|authorization|proxy-authorization|password|passwd|(?:access|refresh|auth)[_-]?token|token|(?:client[_-]?)?secret|api[_-]?key|(?:set-)?cookie|credential|private[ _-]?key|passphrase|access[_-]?key|session[_-]?id|signature|connection[_-]?string|auth|session)\\s*[:=]\\s*")
 	urlPattern = regexp.MustCompile("[A-Za-z][A-Za-z0-9+.-]*://[^\\s<>\"']*")
-	opaque = regexp.MustCompile("[A-Za-z0-9_+/-]{32,}={0,2}")
-	jwt = regexp.MustCompile("[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
-	jsonKey = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
-	timestamp = regexp.MustCompile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})[ \\t]+")
+	opaque     = regexp.MustCompile("[A-Za-z0-9_+/-]{32,}={0,2}")
+	jwt        = regexp.MustCompile("[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
+	jsonKey    = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
+	timestamp  = regexp.MustCompile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})[ \\t]")
 )
 
 // Coverage counts the emitted lines, not application readiness.
 type Coverage struct {
-	InputLines int `json:"input_lines"`
-	LinesReturned int `json:"lines_returned"`
-	LinesOmitted int `json:"lines_omitted"`
-	FullyRedactedLines int `json:"fully_redacted_lines"`
-	PartiallyRedactedLines int `json:"partially_redacted_lines"`
-	ReadableLines int `json:"readable_lines"`
-	Truncated bool `json:"truncated"`
+	InputLines             int  `json:"input_lines"`
+	LinesReturned          int  `json:"lines_returned"`
+	LinesOmitted           int  `json:"lines_omitted"`
+	FullyRedactedLines     int  `json:"fully_redacted_lines"`
+	PartiallyRedactedLines int  `json:"partially_redacted_lines"`
+	ReadableLines          int  `json:"readable_lines"`
+	Truncated              bool `json:"truncated"`
 }
 
 type line struct {
@@ -121,10 +121,10 @@ func sanitizeJSON(v any, secrets []string, depth int) (any, bool) {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, value := range x {
-			if !jsonKey.MatchString(k) || replaceKnown(k, secrets) != k {
+			if !jsonKey.MatchString(k) || replaceKnown(k, secrets) != k || opaque.MatchString(k) {
 				return nil, false
 			}
-			if sensitive.MatchString(k) {
+			if sensitive.MatchString(k) || strings.EqualFold(k, "auth") || strings.EqualFold(k, "session") || strings.EqualFold(k, "key") {
 				x[k] = mask
 				continue
 			}
@@ -181,7 +181,7 @@ func Log(raw string, tail int, credentials ...string) (string, Coverage) {
 			continuation = false
 		default:
 			continuation = false
-			if strings.HasPrefix(trim, "{") {
+			if strings.HasPrefix(trim, "{") || strings.HasPrefix(trim, "[{") || strings.HasPrefix(trim, "[\"") {
 				var obj map[string]any
 				if json.Unmarshal([]byte(trim), &obj) != nil || obj == nil {
 					blocked = true
@@ -193,7 +193,7 @@ func Log(raw string, tail int, credentials ...string) (string, Coverage) {
 				}
 			} else if loc := assignment.FindStringIndex(s); loc != nil {
 				value := strings.TrimSpace(s[loc[1]:])
-				if value == "" || strings.HasSuffix(value, "\\") || strings.HasPrefix(value, "\"") && !strings.HasSuffix(value, "\"") || strings.HasPrefix(value, "'") && !strings.HasSuffix(value, "'") {
+				if value == "" || value == "|" || value == ">" || strings.HasSuffix(value, "\\") || strings.HasPrefix(value, "\"") && !strings.HasSuffix(value, "\"") || strings.HasPrefix(value, "'") && !strings.HasSuffix(value, "'") {
 					blocked = true
 				}
 				continuation = true
@@ -202,6 +202,8 @@ func Log(raw string, tail int, credentials ...string) (string, Coverage) {
 				}
 			} else if v, ok := sanitizeText(s, secrets); ok {
 				safe = line{text: v}
+			} else if sensitive.MatchString(trim) && (strings.HasSuffix(trim, ":") || strings.HasSuffix(trim, "=") || len(strings.Fields(trim)) == 1) {
+				blocked = true
 			}
 		}
 		if safe.text == full {

@@ -1,11 +1,11 @@
 package server
 
 import (
-	"github.com/ledthang/komodo-mcp/internal/redact"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/ledthang/komodo-mcp/internal/core"
+	"github.com/ledthang/komodo-mcp/internal/redact"
 	"net/http"
 	"net/http/httptest"
 	"os"
