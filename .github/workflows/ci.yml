@@ -5,9 +5,25 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Serialize the entire main publication, including native verification jobs.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'publish-komodo-mcp' || format('ci-{0}', github.run_id) }}
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/ledthang/komodo-mcp
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: Test (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -15,10 +31,14 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.12'
+      - name: Confirm native runner and Docker daemon
+        env:
+          PLATFORM_ARCH: ${{ matrix.arch }}
+        run: bash scripts/native-platform.sh "$PLATFORM_ARCH"
       - run: gofmt -l . && test -z "$(gofmt -l .)"
       - run: go mod tidy && git diff --exit-code -- go.mod go.sum
-      - name: Test release recovery policy
-        run: python3 -m unittest discover -s scripts -p 'test_release.py' -v
+      - name: Test release recovery and platform selection
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -trimpath -o "$RUNNER_TEMP/komodo-mcp" ./cmd/komodo-mcp
@@ -29,12 +49,12 @@ jobs:
         run: |
           set -eu
           docker save komodo-mcp:ci -o "$RUNNER_TEMP/komodo-image.tar"
-          docker run --rm -v "$RUNNER_TEMP:/scan" ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --input /scan/komodo-image.tar --format cyclonedx --output /scan/komodo-sbom.json
-          docker run --rm -v "$RUNNER_TEMP:/scan" ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --input /scan/komodo-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --format cyclonedx --output /scan/komodo-sbom.json
+          docker run --rm -v "$RUNNER_TEMP:/scan" "$TRIVY_IMAGE" image --input /scan/komodo-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: komodo-mcp-sbom
+          name: komodo-mcp-sbom-${{ matrix.arch }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/komodo-sbom.json
           if-no-files-found: warn
       - name: Verify example environment and pull-only Compose
@@ -60,18 +80,16 @@ jobs:
           curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://$addr/mcp")" = 401
 
-  publish:
-    name: Publish multi-platform image
+  prepare:
+    name: Prepare immutable multi-platform candidate
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.repository == 'ledthang/komodo-mcp'
     needs: test
-    runs-on: ubuntu-latest
-    concurrency:
-      group: publish-komodo-mcp
+    runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
       packages: write
-    env:
-      IMAGE: ghcr.io/ledthang/komodo-mcp
+    outputs:
+      ref: ${{ steps.candidate.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -83,31 +101,76 @@ jobs:
           set -eu
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python3 scripts/release.py prepare
-      - name: Verify published platforms and runtime
+      - name: Export candidate reference
+        id: candidate
         run: |
           set -eu
-          docker buildx imagetools inspect --raw "$PUBLISHED_REF" | \
-            jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
-          docker pull "$PUBLISHED_REF"
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$PUBLISHED_REF")" = "$GITHUB_SHA"
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PUBLISHED_REF")" = "$(cat VERSION)"
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$PUBLISHED_REF")" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          test "$(docker image inspect --format '{{.Config.User}}' "$PUBLISHED_REF")" = 65532:65532
-          name="$(docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges \
-            -p 127.0.0.1::8080 -e KOMODO_ADDRESS=https://core.invalid \
-            -e KOMODO_LISTEN=0.0.0.0:8080 "$PUBLISHED_REF")"
-          trap 'docker rm -f "$name" >/dev/null' EXIT
-          addr="$(docker port "$name" 8080/tcp)"
-          curl --fail --silent --show-error --retry 6 --retry-connrefused "http://$addr/healthz"
-      - name: Scan exact published image digest
-        run: |
-          set -eu
-          docker save "$PUBLISHED_REF" -o "$RUNNER_TEMP/published-image.tar"
-          docker run --rm -v "$RUNNER_TEMP:/scan" ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --input /scan/published-image.tar --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
+          test -n "$PUBLISHED_REF"
+          printf 'ref=%s\n' "$PUBLISHED_REF" >> "$GITHUB_OUTPUT"
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  verify:
+    name: Verify published platform (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+      PLATFORM_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Log in to read candidate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Verify native runtime and scan exact platform digest
+        run: bash scripts/verify-platform.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: published-platform-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/published-sbom.json
+            ${{ runner.temp }}/platform-evidence.json
+          if-no-files-found: warn
+      - name: Log out of registry
+        if: always()
+        run: docker logout ghcr.io
+
+  publish:
+    name: Finalize verified release and promote latest
+    needs: [prepare, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      PUBLISHED_REF: ${{ needs.prepare.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Finalize immutable version and release before promotion
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/release.py finalize
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 scripts/release.py finalize
       - name: Log out of registry
         if: always()
         run: docker logout ghcr.io
